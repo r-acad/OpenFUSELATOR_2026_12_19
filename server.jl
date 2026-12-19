@@ -34,7 +34,7 @@ failure(status, msg) = packed(status, Dict("error"=>msg))
 function handle(req)
     path = first(split(req.target, '?'))
     if req.method == "GET"
-        path == "/health" && return HTTP.Response(200, ["X-Fuselator"=>"1","X-Fuselator-Import"=>"step","X-Fuselator-Width"=>"5"], "ok")
+        path == "/health" && return HTTP.Response(200, ["X-Fuselator"=>"1","X-Fuselator-Import"=>"step","X-Fuselator-Width"=>"6"], "ok")
         name = path == "/" ? "index.html" : chop(path, head=1, tail=0)
         if occursin(r"^[A-Za-z0-9_-]+\.(js|css|html|woff2|svg)$", name)
             file = joinpath(WEB_ROOT, name)
@@ -95,8 +95,8 @@ function fuselator_running(port; timeout=2)
     try
         health = probe("health")
         health.status == 200 && String(health.body) == "ok" || return false
-        # Require the same CAD export and study support.
-        return HTTP.header(health,"X-Fuselator")=="1" && HTTP.header(health,"X-Fuselator-Width")=="5"
+        # Older servers cannot package an XCALibre case.
+        return HTTP.header(health,"X-Fuselator")=="1" && HTTP.header(health,"X-Fuselator-Width")=="6"
     catch err
         err isa InterruptException && rethrow()
         return false

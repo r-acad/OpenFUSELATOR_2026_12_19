@@ -213,15 +213,20 @@ function stepfile(entities;guides=nothing)
 end
 
 include("Aft.jl")
+include("XCALibreMesh.jl")
 
 function generate(body, d, data; stl=false)
     kind = get(data, "domain", "")
     kind in ("surface", "external") || throw(ArgumentError("Choose surface or external meshing."))
     external = kind == "external"
+    settings=haskey(data,"xcalibre") ? case_settings(data["xcalibre"]) : nothing
+    wake=get(data,"wake",false)===true
+    !external && (!isnothing(settings)||wake) && throw(ArgumentError("XCALibre and wake refinement require an external flow mesh."))
     len = bodylength(d)
     h = number(data, "size", max(0.06, len/200), max(2,len/10))
     if external
         bounds = domain_bounds(body,d,get(data,"box",nothing))
+        hull = model.getBoundingBox(body.solid...)
         groups = external_domain(body,bounds)
         walls = groups["body"]
     else
@@ -246,7 +251,20 @@ function generate(body, d, data; stl=false)
                              ("DistMin",h), ("DistMax",2.5far))
             field.setNumber(ramp, key, value)
         end
-        field.setAsBackgroundMesh(ramp)
+        if wake
+            # Extend fine cells past the tail without refining the full box.
+            box=field.add("Box")
+            for (key,value) in (("XMin",origin(d)+0.9len),("XMax",min(bounds[4],origin(d)+1.75len)),
+                                ("YMin",hull[2]-h),("YMax",hull[5]+h),("ZMin",hull[3]-h),("ZMax",hull[6]+h),
+                                ("VIn",min(far,1.5h)),("VOut",far),("Thickness",far))
+                field.setNumber(box,key,value)
+            end
+            combined=field.add("Min")
+            field.setNumbers(combined,"FieldsList",[ramp,box])
+            field.setAsBackgroundMesh(combined)
+        else
+            field.setAsBackgroundMesh(ramp)
+        end
     end
     mesh.setOutwardOrientation(last(only(model.getEntities(3))))
     mesh.generate(external ? 3 : 2)
@@ -279,9 +297,14 @@ function generate(body, d, data; stl=false)
         result["vertices"] = collect(reinterpret(UInt8,Float32.(coords)))
         packed_indices(nodes) = collect(reinterpret(UInt8,UInt32[lookup[id]-1 for id in nodes]))
         result["tetrahedra"] = packed_indices(cellnodes)
+        boundary=Dict(group=>reduce(vcat,[last(mesh.getElementsByType(2,tag)) for tag in groups[group]])
+                      for group in patch_names if group!="body" || !isnothing(settings))
         for group in ("inlet","outlet","farfield")
-            boundary = reduce(vcat,[last(mesh.getElementsByType(2,tag)) for tag in groups[group]])
-            result[group] = packed_indices(boundary)
+            result[group] = packed_indices(boundary[group])
+        end
+        if !isnothing(settings)
+            grid=exchange_mesh(coords,cellnodes,boundary,lookup)
+            result["casefile"],result["quality"]=xcalibre_case(grid,cells,settings,bounds,len,h,wake)
         end
     end
     result

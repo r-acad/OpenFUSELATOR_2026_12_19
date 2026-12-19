@@ -218,11 +218,38 @@ The external box defaults to one body length ahead of the nose and two behind th
 
 Use **Fit domain** to preview the box before meshing. **Fit body** zooms back to the aircraft. Click **Generate mesh** in the panel. Enable **Domain triangles** to see inlet, outlet and farfield faces in separate colors. **Volume mesh** offers the tetrahedral edges or a movable X, Y or Z plane intersecting actual Gmsh cells. Turn off **Fuselage triangles** for an unobstructed view of the opening. Use **Download .msh** or **Export** for the complete mesh, independent of visible layers.
 
-This is a starting mesh for external flow. It has no prism layers, wake refinement, solver configuration or flow solution. Check domain extent, near-wall resolution, element quality and mesh convergence for the intended CFD case.
+## Run a fuselage case with XCALibre
+
+1. In **Mesh**, choose **External flow · Tetrahedra**. Set the target wall size and box dimensions. **Refine aft wake** adds a graded zone from 90% of body length to 0.75 lengths behind the tail, clipped by the box. Its target size is 1.5 times the wall size.
+2. Enable **XCALibre case**, enter inlet speed, air density, kinematic viscosity and an iteration limit, then click **Generate mesh**. The browser reports the number of faces on each patch, the volume and the lowest signed inverse condition number (SICN). Lower positive SICN values indicate more distorted elements.
+3. Use **XCALibre · UNV + Julia (.zip)** or **Export → XCALibre case**. Extract the whole archive. The UNV file uses the same tetrahedra as the Gmsh mesh shown in the viewer. Changing the geometry or mesh settings invalidates both downloads. You can also edit the flow values in the extracted `case.toml` without regenerating the mesh.
+4. Open a terminal in the extracted folder. To use your checkout on Windows, run the following commands. Substitute your own path if necessary.
+
+```powershell
+julia run.jl --check "C:\path\to\XCALibre.jl-main"
+julia run.jl
+```
+
+The runner sets up an isolated Julia environment beside the mesh. It can also find `XCALibre.jl-main` in the case folder or one or two directories above it, or use `XCALIBRE_PATH`. With no local source the default is registered XCALibre 0.7.0. The Fuselator server needs no solver installation. If you already have XCALibre loaded, use `UNV3D_mesh("fuselage.unv", scale=1.0)` in Julia.
+
+The UNV exporter uses meters, contiguous one-based node IDs and datasets 2411, 2412 and 2467. Element type 41 triangles precede the type 111 tetrahedra. The group table contains only boundary faces. Fuselator checks incidence, winding, signed quality and cell volume. The runner independently checks connectivity, geometry, patch counts, inlet and outlet directions and volume after XCALibre reads the file.
+
+| Patch | Flow condition |
+|---|---|
+| `inlet` | Uniform velocity along +X, zero pressure gradient |
+| `outlet` | Zero gauge pressure, zero velocity gradient |
+| `farfield` | Slip sides, top and bottom |
+| `body` | Stationary no-slip fuselage, k–ω wall functions |
+
+The included case uses a steady incompressible isothermal k–ω model with 1% inlet turbulence intensity and an inlet eddy-to-molecular viscosity ratio of 10. Run at zero incidence. The **results** folder contains a browser report (`report.html`), a ParaView volume field (`.vtu`), force vectors in newtons (`results.toml`), residual history and wall pressure samples. The solver runs in the terminal. The browser packages the mesh and case.
+
+Use this as a first flow check. The tetrahedral grid has no prism boundary layers. Check near-wall resolution, domain extent, mesh sensitivity, convergence of forces and residuals before using aerodynamic loads. A low residual alone does not establish accuracy.
 
 ## Development
 
 After editing files under `web/`, run `julia build.jl` from another terminal or restart the server. Save your design before refreshing the browser. The Julia package `esbuild_jll` supplies the native compiler for TypeScript, CSS and local assets. The build bundles the editor into `dist/`. It transpiles TypeScript without a separate static type check.
+
+For `/api/mesh` set `domain="external"`, optionally `wake=true`, and pass an `xcalibre` map with `speed`, `rho`, `nu` and `iterations` to receive binary `casefile` (ZIP) and `quality` alongside the existing Gmsh result. Omitting `xcalibre` skips case packaging. The writer is in `src/XCALibreMesh.jl` and the case templates are in `src/xcalibre/`.
 
 - `web/profiles.ts`, `web/designer.ts` and `web/profileEditor.ts` evaluate and edit the guides and sections. `web/presets.json` contains the three reference designs from `references/v1`.
 - `web/model.ts` and `web/editor.ts` contain the MessagePack client and circular editor. `web/viewer.ts` implements the shared Babylon.js renderer.

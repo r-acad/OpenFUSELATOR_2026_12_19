@@ -12,7 +12,7 @@ import {cabinView} from "../web/cabinView";
 import {panicSound} from "../web/panic";
 import {emptyOutfit,createItem,inspectFit,readOutfit,loadOf,units,ramp} from "../web/outfit";
 import {limitsAt,windshield} from "../web/sight";
-import {fluid,edges,sectionEdges,outline,boxBounds} from "../web/flow";
+import {fluid,edges,sectionEdges,outline,boxBounds,defaults,meshSettings} from "../web/flow";
 import {layers} from "../web/renderLayers";
 import {readModel,readReference} from "../web/reference";
 import {placement,cutOBJ} from "../web/referenceGeometry";
@@ -497,10 +497,16 @@ console.log("Passed cabin, door, seating, route and animation checks.");
   }
   const response=await fetch(new URL("/api/mesh",location.href),{
     method:"POST",headers:{"Content-Type":"application/msgpack"},
-    body:encode({...preset("transport"),domain:"external",size:.42,box})
+    body:encode({...preset("transport"),domain:"external",size:.42,box,xcalibre:defaults().xcalibre})
   });
   const result=decode(new Uint8Array(await response.arrayBuffer()));
   assert.equal(response.status,200,result.error);
+  assert.ok(result.casefile instanceof Uint8Array && result.casefile[0]===80 && result.casefile[1]===75);
+  assert.equal(result.quality.cells,result.cells);
+  assert.equal(result.quality.patches.body,result.triangles);
+  assert.ok(result.quality.min_volume>0 && result.quality.min_sicn>0);
+  assert.deepEqual(meshSettings({domain:"external",size:.42,box:null}),defaults());
+  assert.throws(()=>meshSettings({...defaults(),xcalibre:{...defaults().xcalibre,nu:-1}}));
   const mesh=fluid(result);
   assert.deepEqual(mesh.bounds,bounds);
   assert.equal(mesh.tet.length,result.cells*4);

@@ -1,16 +1,25 @@
 import type {MeshResult} from "./model";
 
 export type Box={upstream:number;downstream:number;width:number;height:number};
-export type Settings={size:number;domain:"surface"|"external";box:Box|null};
+export const flowKeys=["speed","rho","nu","iterations"] as const;
+export type FlowInputs=Record<typeof flowKeys[number],number>;
+export type Settings={size:number;domain:"surface"|"external";box:Box|null;wake:boolean;packCase:boolean;xcalibre:FlowInputs};
 export type Flow={xyz:Float32Array;tet:Uint32Array;bounds:number[];inlet:Uint32Array;outlet:Uint32Array;farfield:Uint32Array};
-export const defaults=(size=.42):Settings=>({domain:"external",size,box:null});
+export const defaults=(size=.42):Settings=>({domain:"external",size,box:null,wake:false,packCase:true,
+  xcalibre:{speed:30,rho:1.225,nu:1.5e-5,iterations:2000}});
 export const dimensions=["upstream","downstream","width","height"] as const;
 export function meshSettings(data?:Settings):Settings {
   if(!data) return defaults();
   if(!["surface","external"].includes(data.domain)||!Number.isFinite(data.size)||data.size<=0||
      data.box&&!dimensions.every(k=>Number.isFinite(data.box![k])&&data.box![k]>0&&data.box![k]<=60000))
     throw Error("Invalid mesh settings");
-  return {domain:data.domain,size:data.size,box:data.box??null};
+  const d=defaults(),flow=data.xcalibre??d.xcalibre;
+  if(!flowKeys.every(k=>Number.isFinite(flow[k]))||flow.speed<.001||flow.speed>100||
+    flow.rho<.001||flow.rho>1000||flow.nu<1e-9||flow.nu>1||
+    !Number.isInteger(flow.iterations)||flow.iterations<1||flow.iterations>100000)
+    throw Error("Invalid XCALibre flow settings");
+  return {domain:data.domain,size:data.size,box:data.box??null,wake:data.wake===true,
+    packCase:data.packCase!==false,xcalibre:flow};
 }
 export function boxBounds(a:number,b:number,{upstream,downstream,width,height}:Box) {
   return [a-upstream,-width/2,-height/2,b+downstream,width/2,height/2];

@@ -293,6 +293,11 @@ body:not(.advanced) .advancedOnly,.advanced :is(#simplePanel,#side,#top,.simpleO
 :is(#structurePanel,#meshForm) .outline { height:30px; font-size:12px; padding:0 10px; gap:5px }
 #meshForm .grouphead button { color:#b5c5d6; font-size:11.5px }
 #meshForm #meshInfo { color:var(--lime); font:11.5px/1.6 var(--mono) }
+#xcGroup .stack,#xcResult { gap:10px }
+#xcGroup .fields label { line-height:1.4 }
+#meshForm #xcQuality,#xcRe,#xcResult code { color:#91d6f1; font:11.5px/1.6 var(--mono); white-space:pre-line }
+#meshForm #xcDownload { color:var(--lime); border-color:#627c43; height:34px }
+#meshActions { scroll-margin-block:85px 10px }
 #structurePanel .group { padding-block:15px }
 .stack { display:flex; flex-direction:column; gap:10px }
 #frameSection { background:var(--view); border:1px solid var(--edge); height:clamp(145px,20vh,260px); width:100%; border-radius:7px }

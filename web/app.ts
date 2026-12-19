@@ -25,7 +25,7 @@ import {cabinEditor} from "./cabinEditor";
 import {emptyOutfit,readOutfit,createItem,type Outfit} from "./outfit";
 import {defaultAft,panelsFor,snapHinges} from "./aft";
 import type {DrawStructure} from "./layout";
-import {boxBounds,defaults,dimensions,meshSettings,type Settings} from "./flow";
+import {boxBounds,defaults,dimensions,flowKeys,meshSettings,type Settings} from "./flow";
 import {domain,keys as guideKeys,preset,syncWidthGuide,type Profiles,type ProfileState} from "./profiles";
 
 const icons={Activity,Waves,Box, ChevronDown, ChevronLeft, ChevronRight, Circle, CircleHelp:CircleQuestionMark, Download,
@@ -75,6 +75,7 @@ function updateButtons() {
   button("generate").disabled=!valid || activeJob;
   button("buildMesh").disabled=!valid || activeJob;
   button("msh").disabled=!result;
+  button("xcExport").disabled=!result?.casefile;
   document.querySelector<HTMLButtonElement>('[data-mode="Mesh"]')!.disabled=!result;
 }
 
@@ -642,6 +643,21 @@ function meshOptions() {
   const external=m.domain==="external";
   text("domainInfo",external?"Air tetrahedra with body, inlet, outlet and farfield boundaries. No boundary layers.":"Closed wall triangles including end caps. Exported as the body group.");
   byId("boxSettings").hidden=!external;
+  byId("xcGroup").hidden=!external;
+  input("refineWake").checked=m.wake;
+  input("packCase").checked=m.packCase;
+  byId("xcOptions").hidden=!m.packCase;
+  for(const key of flowKeys) {
+    const el=input("xc-"+key);
+    el.disabled=!external||!m.packCase;
+    el.value=String(m.xcalibre[key]);
+  }
+  text("xcRe","Re based on length · "+(l*m.xcalibre.speed/m.xcalibre.nu).toExponential(3));
+  const q=result?.quality;
+  byId("xcResult").hidden=!result?.casefile;
+  if(q) text("xcQuality","Min SICN "+q.min_sicn.toFixed(3)+" · "+number(round(q.volume))+" m³\n"+
+    "Body "+number(q.patches.body)+" · Farfield "+number(q.patches.farfield)+"\n"+
+    "Inlet "+number(q.patches.inlet)+" · Outlet "+number(q.patches.outlet));
   const box=effectiveBox();
   for(const key of dimensions) {
     input(key).value=String(box[key]);input(key).disabled=!external;
@@ -660,6 +676,12 @@ function updateSettings(fn:()=>void) {
   if(valid) error("");
 }
 input("domain").onchange=()=>updateSettings(()=>state.mesh.domain=input("domain").value==="surface"?"surface":"external");
+input("refineWake").onchange=()=>updateSettings(()=>state.mesh.wake=input("refineWake").checked);
+input("packCase").onchange=()=>updateSettings(()=>state.mesh.packCase=input("packCase").checked);
+for(const key of flowKeys) input("xc-"+key).onchange=()=>{
+  const el=input("xc-"+key);
+  if(el.checkValidity()) updateSettings(()=>state.mesh.xcalibre[key]=el.valueAsNumber);
+};
 input("size").onchange=()=>{
   const el=input("size");if(el.checkValidity()) updateSettings(()=>state.mesh.size=el.valueAsNumber);
 };
@@ -673,6 +695,9 @@ button("fitBox").onclick=()=>{input("outlineBox").checked=true;previewBox(true);
 button("fitBody").onclick=()=>view?.fitBody();
 button("generate").onclick=byId("meshStats").onclick=()=>showPanel("mesh");
 button("msh").onclick=button("download").onclick=()=>{if(result) download("msh",result.file);};
+button("xcExport").onclick=button("xcDownload").onclick=()=>{
+  if(result?.casefile) download("zip",result.casefile,state.name+"-XCALibre");
+};
 
 function showFlow(reset=false) {
   if(!result) return;
@@ -703,12 +728,16 @@ byId("meshForm").onsubmit=async e=>{
   e.preventDefault();
   if(!valid||activeJob) return;
   const id=meshRevision;
-  activeJob=true; updateButtons(); busy("Meshing in Gmsh…");
+  const {domain,wake,packCase,xcalibre}=state.mesh;
+  const pack=domain==="external"&&packCase;
+  activeJob=true; updateButtons(); busy(pack?"Generating and checking the XCALibre volume mesh…":"Meshing in Gmsh…");
   try {
     const data=await request<MeshResult>("mesh",payload(),{
-      size:input("size").valueAsNumber, domain:state.mesh.domain,box:effectiveBox()
+      size:input("size").valueAsNumber,domain,box:effectiveBox(),wake:domain==="external"&&wake,
+      ...(pack?{xcalibre}:{})
     });
     if(id!==meshRevision) return;
+    if(pack&&!data.casefile) throw Error("Restart Fuselator with the updated Julia server for XCALibre export.");
     result=data;
     text("meshStats",data.cells?number(data.cells)+" tetrahedra":number(data.triangles)+" triangles");
     input("cells").value="off";input("outerMesh").checked=false;input("wall").checked=true;
@@ -716,7 +745,7 @@ byId("meshForm").onsubmit=async e=>{
     error("");meshOptions();
     if(panel==="mesh") {
       showFlow();
-      byId("meshLayers").scrollIntoView({block:"nearest"});
+      byId(pack?"meshActions":"meshLayers").scrollIntoView({block:"nearest"});
     } else view?.shape();
   } catch(e) {if(id===meshRevision) error((e as Error).message);}
   finally {activeJob=false; updateButtons(); busy();}

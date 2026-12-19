@@ -55,6 +55,7 @@
         <button id="stl"><i data-lucide="network"></i>Surface <small>STL</small></button>
         <button id="obj" disabled><i data-lucide="layers-2"></i>Interior surfaces <small>OBJ</small></button>
         <button id="msh" disabled><i data-lucide="network"></i>Gmsh mesh <small>MSH</small></button>
+        <button id="xcExport" disabled title="Generate an external flow mesh with XCALibre enabled"><i data-lucide="download"></i>XCALibre case <small>ZIP</small></button>
         <button id="csv" class="advancedOnly"><i data-lucide="download"></i>Area distribution <small>CSV</small></button>
         <button id="json"><i data-lucide="file-json"></i>Project <small>JSON</small></button>
       </div>
@@ -464,13 +465,34 @@
           <div class="fields"><label>Before nose<div class="input"><input id="upstream" type="number" min=".01" step="any" required><small>m</small></div></label><label>After tail<div class="input"><input id="downstream" type="number" min=".01" step="any" required><small>m</small></div></label></div>
           <div class="fields"><label>Width Y<div class="input"><input id="width" type="number" min=".02" step="any" required><small>m</small></div></label><label>Height Z<div class="input"><input id="height" type="number" min=".02" step="any" required><small>m</small></div></label></div>
           <small id="boxSize"></small>
+          <label class="row">Refine aft wake<input class="switch" type="checkbox" id="refineWake"></label>
           <div class="row"><label for="outlineBox">Preview domain box</label><input class="switch" type="checkbox" id="outlineBox"></div>
           <div class="actions"><button type="button" class="outline" id="fitBody">Fit body</button><button type="button" class="outline" id="fitBox">Fit domain</button></div>
         </div>
-        <div class="group">
+        <div class="group" id="xcGroup">
+          <label class="grouphead">XCALibre case<div class="spacer"></div><input type="checkbox" id="packCase" class="switch"></label>
+          <div class="stack" id="xcOptions">
+            <p>Steady k–ω · Incompressible · Flow along +X</p>
+            <div class="fields">
+              <label>Inlet speed (m/s)<div class="input"><input id="xc-speed" type="number" step="any" min=".001" max="100" required></div></label>
+              <label>Density (kg/m³)<div class="input"><input id="xc-rho" type="number" step="any" min=".001" max="1000" required></div></label>
+            </div>
+            <div class="fields">
+              <label title="Kinematic viscosity">Viscosity ν (m²/s)<div class="input"><input id="xc-nu" type="number" step="any" min="1e-9" max="1" required></div></label>
+              <label>Max iterations<div class="input"><input id="xc-iterations" type="number" step="1" min="1" max="100000" required></div></label>
+            </div>
+            <small id="xcRe"></small>
+          </div>
+        </div>
+        <div class="group" id="meshActions">
           <button class="primary" id="buildMesh" type="submit">Generate mesh</button>
           <p id="meshInfo" hidden></p>
           <button class="outline" id="download" type="button" hidden><i data-lucide="download"></i>Download .msh</button>
+          <div class="stack" id="xcResult" hidden>
+            <p id="xcQuality"></p>
+            <button type="button" class="outline" id="xcDownload"><i data-lucide="download"></i>XCALibre · UNV + Julia (.zip)</button>
+            <p>Extract the ZIP and run <code>julia run.jl --check</code> to verify the mesh, then <code>julia run.jl</code> to solve. Open <code>results/report.html</code> to inspect wall pressure and residuals.</p>
+          </div>
         </div>
         <div class="group" id="meshLayers" hidden>
           <div class="grouphead">Mesh display</div>
@@ -602,7 +624,7 @@
     <p>In Cockpit, drag the blue seat to move the pilot and eye together. Turn off Mirror to move the pilots separately. Adjust windshield coverage with the cyan limits and purple split.</p>
     <p>Click the 3D skin to set the camera target and orbit center. Drag to orbit. The magenta circle toggles shape stations. Save and reopen the model and views from File.</p>
     <p>In Aft cargo door, enable Cut skin. Drag the teal block, yellow margins, pink plane and hinge markers. STEP surfaces exports the ramp, door, cut skin or their assembly at the current angles. Cut assembly OBJ uses the preview triangles. CAD solid, STL and CFD retain the closed loft.</p>
-    <p>In Mesh, define the flow box, preview it with Fit domain, then generate the mesh. Use the volume menu to see the tetrahedral edges or slide a section through the cells.</p>
+    <p>In Mesh, define the flow box, preview it with Fit domain, then generate the mesh. Use the volume menu to see the tetrahedral edges or slide a section through the cells. Enable XCALibre case for a UNV volume mesh and a Julia solver script. Refine aft wake extends finer cells downstream of the tail.</p>
     <p>Drag in 3D to orbit, right-drag to pan and scroll to zoom. Press F to fit or Esc to exit a maximized view.</p>
     <p>Use Export to save a project, CAD solid or generated mesh.</p>
   </dialog>

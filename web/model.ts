@@ -40,6 +40,7 @@ export const canDeleteControl=(d:Design,i:number)=>d.points.length>Math.max(4,d.
   i<d.points.length&&(i<d.points.length-1||d.points[i-1].x>=2);
 export type Surface = {positions:number[]; normals:number[]; rows:number; cols:number; area:number; volume:number; length:number; origin:number; gaussian:number[]; scale:number};
 export type MeshResult = {positions:number[]; indices:number[]; nodes:number; cells:number; triangles:number; file:Uint8Array;
+  casefile?:Uint8Array;quality?:{volume:number;min_volume:number;min_sicn:number;patches:Record<string,number>};
   bounds?:number[];vertices?:Uint8Array;tetrahedra?:Uint8Array;inlet?:Uint8Array;outlet?:Uint8Array;farfield?:Uint8Array};
 export const initial = (): Design => ({
   points: [

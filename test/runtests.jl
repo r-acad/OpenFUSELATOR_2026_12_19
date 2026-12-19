@@ -261,6 +261,7 @@ end
 
 include("profiles.jl")
 include("aft.jl")
+include("xcalibre.jl")
 
 @testset "Custom flow box and viewport connectivity" begin
     data = example()
@@ -268,7 +269,10 @@ include("aft.jl")
     data["size"]=.32
     box=Dict("upstream"=>3., "downstream"=>7., "width"=>9., "height"=>6.)
     data["box"]=box
+    data["xcalibre"]=Dict("speed"=>25.,"rho"=>1.225,"nu"=>1.5e-5,"iterations"=>50)
+    data["wake"]=true
     out=post("mesh",data)
+    check_case(out)
     @test out["bounds"] == [-3.,-4.5,-3.,19.,4.5,3.]
     xyz=reshape(reinterpret(Float32,out["vertices"]),3,:)
     @test size(xyz,2)==out["nodes"]

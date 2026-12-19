@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fuselator · XCALibre flow report</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;background:#0f151c;color:#edf3fa;font:14px/1.5 system-ui,sans-serif;max-width:1180px;padding:24px}
+header,.row,.keys{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{justify-content:space-between}
+h1,h2,p{margin:0}h1{font-size:23px;letter-spacing:-.7px}h2{font-size:16px;margin-right:auto}
+em{color:#c3ef79;font-weight:650;font-style:normal}span,p,small{color:#a7bacd}small{font-size:12px}
+#status{padding:5px 12px;border:1px solid #6f5c46;border-radius:6px;color:#ffca8d;background:#31271f}
+.box{padding:16px 21px;border-radius:12px;border:1px solid #32404f;background:#171f2a;margin:16px 0}
+#metrics{display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0;gap:14px}b{display:block;font:600 19px/1.6 ui-monospace,monospace}
+button{color:#dfeafa;font:inherit;font-size:12px;border:1px solid #415367;border-radius:6px;padding:5px 12px;background:#243244;cursor:pointer}
+button:hover{background:#324761}canvas{width:100%;display:block}#skin{height:clamp(175px,20vw,255px);touch-action:none;cursor:grab}#chart{height:222px}
+#skin:active{cursor:grabbing}.scale{display:flex;align-items:center;gap:9px;color:#ccd9e9;font:12px monospace}
+.bar{height:9px;width:180px;border-radius:4px;background:linear-gradient(90deg,#2386e7,#d7eff3 50%,#ff784e)}
+#point{margin-left:auto;font:12px monospace;color:#c3ef79}.keys{gap:16px;font:12px monospace}.keys i{margin-right:5px;display:inline-block;width:11px;height:3px;vertical-align:middle}
+@media(max-width:680px){body{padding:12px}.box{padding:12px}#metrics{grid-template-columns:1fr 1fr}.row{gap:7px}.bar{width:115px}#point{margin-left:0}}
+</style></head>
+<body>
+<header><h1><em>Fuselator</em> &nbsp; / &nbsp; XCALibre flow report</h1><small id="status"></small></header>
+<div id="metrics"></div>
+<section class="box">
+<div class="row"><h2>Wall pressure coefficient</h2><button id="side">Side</button><button id="top">Top</button><button id="wire">Mesh</button></div>
+<canvas id="skin" aria-label="Fuselage colored by pressure coefficient"></canvas>
+<div class="row"><div class="scale">−0.4<div class="bar"></div>+1.0</div><small>Zero at white · Drag to roll · Hover for values</small><span id="point"></span></div>
+</section>
+<section class="box"><div class="row"><h2>Residual history</h2><div class="keys" id="legend"></div></div>
+<canvas id="chart" aria-label="Velocity and pressure residuals, logarithmic scale"></canvas>
+<div class="row"><small>Iteration · Logarithmic residuals · Dashed line at 10⁻⁶</small><small id="final"></small></div>
+</section>
+<p>Steady k–ω, +X flow at zero incidence. Cₚ uses the wall-adjacent cell pressure relative to the outlet. The tetrahedral grid has no prism layers. Check near-wall resolution and mesh sensitivity before using aerodynamic loads.</p>
+<script>
+"use strict";
+const [flow,faces,res]=/*CASE_DATA*/;
+const el=id=>document.getElementById(id);
+const [length,speed,re,cells,limit]=flow;
+const last=res.at(-1),worst=Math.max(...last.slice(1));
+el("metrics").innerHTML=[["Length",length+" m"],["Speed",speed+" m/s"],["Reynolds number",re.toExponential(2)],["Tetrahedra",cells.toLocaleString("en-US")]].map(([k,v])=>"<div><span>"+k+"</span><b>"+v+"</b></div>").join("");
+el("status").textContent=worst>1e-6?"Residual target missed":last[0]===limit?"Iteration limit reached":"Solver converged";
+if(last[0]<limit&&worst<=1e-6)Object.assign(el("status").style,{color:"#c3ef79",background:"#202e22",borderColor:"#485e38"});
+el("final").textContent="Final iteration "+last[0]+" · Largest plotted residual "+worst.toExponential(2);
+const colours=["#bded73","#51caed","#e097ef","#ffad62"];
+el("legend").innerHTML=["Ux","Uy","Uz","p"].map((k,i)=>'<div><i style="background:'+colours[i]+'"></i>'+k+" "+last[i+1].toExponential(1)+"</div>").join("");
+function ctx(id){
+  const c=el(id),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio;
+  c.width=w*d;c.height=h*d;const g=c.getContext("2d");g.scale(d,d);return [g,w,h];
+}
+const skin=el("skin"),clamp=x=>Math.max(0,Math.min(1,x));
+let angle=0,wire=false,drag,projected=[],min=Infinity,max=-Infinity;
+for(const f of faces)for(const j of [0,3,6]){min=Math.min(min,f[j]);max=Math.max(max,f[j])}
+function colour(cp){
+  const edge=cp<0?[35,134,231]:[255,120,78],t=clamp(cp<0?-cp/.4:cp);
+  return "rgb("+edge.map((v,i)=>Math.round(v*t+[215,239,243][i]*(1-t))).join(",")+")";
+}
+function body(){
+  const [g,w,h]=ctx("skin"),c=Math.cos(angle),s=Math.sin(angle);
+  const pts=faces.map(f=>[0,3,6].map(j=>[f[j],f[j+2]*c+f[j+1]*s,f[j+1]*c-f[j+2]*s]));
+  let lo=Infinity,hi=-Infinity;
+  for(const p of pts)for(const v of p){lo=Math.min(lo,v[1]);hi=Math.max(hi,v[1])}
+  const k=Math.min((w-18)/(max-min),(h-20)/(hi-lo)),x0=w/2-(min+max)*k/2,y0=h/2+(hi+lo)*k/2;
+  projected=pts.map((p,i)=>{
+    const path=new Path2D();for(const [x,y] of p)path.lineTo(x0+x*k,y0-y*k);path.closePath();
+    return {path,z:p[0][2]+p[1][2]+p[2][2],f:faces[i]};
+  }).sort((a,b)=>a.z-b.z);
+  for(const {path,f} of projected){
+    g.fillStyle=colour(f[9]);g.fill(path);g.lineWidth=wire?.6:.8;g.strokeStyle=wire?"#12253888":g.fillStyle;g.stroke(path);
+  }
+  g.setTransform(1,0,0,1,0,0);
+}
+skin.onpointerdown=e=>{drag=[e.clientY,angle];skin.setPointerCapture(e.pointerId)};
+skin.onlostpointercapture=()=>drag=null;
+skin.onpointermove=e=>{
+  if(drag){angle=drag[1]+(e.clientY-drag[0])*.015;body();return}
+  const g=skin.getContext("2d");el("point").textContent="";
+  for(let i=projected.length-1;i>=0;i--){
+    const {path,f}=projected[i];
+    if(g.isPointInPath(path,e.offsetX,e.offsetY)){
+      el("point").textContent="X "+((f[0]+f[3]+f[6])/3).toFixed(2)+" m  ·  Cp "+f[9].toFixed(4);break;
+    }
+  }
+};
+el("top").onclick=()=>{angle=-Math.PI/2;body()};
+el("side").onclick=()=>{angle=0;body()};
+el("wire").onclick=()=>{wire=!wire;body()};
+function chart(){
+  const [g,w,h]=ctx("chart"),L=52,R=w-20,B=h-30,T=20;
+  const x=i=>L+(R-L)*(i-1)/Math.max(1,res.length-1),y=log=>T+(B-T)*(1-log)/10;
+  g.font="11px monospace";
+  for(let n=1;n>=-9;n--){
+    g.strokeStyle=n===-6?"#afc1cb":"#2e3b48";g.setLineDash(n===-6?[4,4]:[]);
+    g.beginPath();g.moveTo(L,y(n));g.lineTo(R,y(n));g.stroke();g.fillStyle="#a5bbd1";
+    if(n%2===0)g.fillText("1e"+n,4,y(n)+4);
+  }
+  g.setLineDash([]);g.textAlign="center";
+  const steps=Math.min(5,res.length-1);
+  for(let j=0;j<=steps;j++){const v=1+Math.round((res.length-1)*j/Math.max(1,steps));g.fillText(v,x(v),B+19)}
+  for(const [j,color] of colours.entries()){
+    g.beginPath();g.strokeStyle=color;g.lineWidth=1.5;
+    for(const row of res)g.lineTo(x(row[0]),y(Math.max(-9,Math.min(1,Math.log10(Math.max(1e-9,row[j+1]))))));
+    g.stroke();
+  }
+}
+function draw(){body();chart()}window.onresize=draw;draw();
+</script></body></html>
