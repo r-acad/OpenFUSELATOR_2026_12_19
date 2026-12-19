@@ -1,0 +1,625 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fuselator · Surface modeller</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body class="advanced">
+  <header>
+    <div class="brand"><img src="/logo.svg" alt="">Fuselator</div>
+    <i class="divider"></i>
+    <div class="popup">
+      <button id="fileTab" data-menu="studioFiles">File<i data-lucide="chevron-down"></i></button>
+      <div class="menu" id="studioFiles" hidden>
+        <button id="saveStudio"><i data-lucide="save"></i>Save studio…</button>
+        <button id="loadStudio"><i data-lucide="folder-open"></i>Load studio…</button>
+        <button id="importModel"><i data-lucide="box"></i>Import 3D model…</button>
+        <button id="fileSolidcraft"><i data-lucide="download"></i>Export to Solidraft…</button>
+        <button id="fileDrawing"><i data-lucide="scan"></i>Technical drawing ↗</button>
+      </div>
+      <input id="modelFile" type="file" multiple accept=".step,.stp,.glb,.stl,.obj" hidden>
+    </div>
+    <div class="popup">
+      <button id="project" data-menu="projects"><i data-lucide="folder"></i><span id="name">Fuselage 01</span><i data-lucide="chevron-down"></i></button>
+      <div class="menu" id="projects" hidden>
+        <button id="rename"><i data-lucide="pencil"></i>Rename project</button>
+        <button id="load"><i data-lucide="folder-open"></i>Open project…</button>
+        <button id="save"><i data-lucide="save"></i>Save project <small>JSON</small></button>
+        <button id="reset"><i data-lucide="rotate-ccw"></i>Reset to example</button>
+      </div>
+      <input id="file" type="file" accept=".json" hidden>
+    </div>
+    <div class="popup">
+      <button id="preset" data-menu="presets"><i data-lucide="layers-2"></i>Presets<i data-lucide="chevron-down"></i></button>
+      <div class="menu" id="presets" hidden>
+        <button data-preset="transport">Single-aisle <small>37.6 m</small></button>
+        <button data-preset="bizjet">Business jet <small>21 m</small></button>
+        <button data-preset="cargo">Tactical cargo <small>36 m</small></button>
+        <button data-preset="circular">Circular loft <small>12 m</small></button>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <button id="undo" title="Undo (Ctrl+Z)" disabled><i data-lucide="undo-2"></i>Undo <small id="undoCount">0</small></button>
+    <button class="icon" id="redo" title="Redo (Ctrl+Shift+Z)" disabled><i data-lucide="redo-2"></i></button>
+    <i class="divider"></i>
+    <div class="popup">
+      <button id="export" data-menu="exports" class="outline"><i data-lucide="download"></i>Export<i data-lucide="chevron-down"></i></button>
+      <div class="menu right" id="exports" hidden>
+        <button id="step" title="Closed fuselage and independent B-spline guide curves"><i data-lucide="box"></i>Solid + guides <small>STEP</small></button>
+        <button id="solidcraft" title="Create a SolidCraft model with a single skin patch"><i data-lucide="download"></i>Export to Solidraft… <small>SC</small></button>
+        <button id="aftAssemblyStep" title="Cut skin, ramp and door at their current angles" disabled><i data-lucide="layers-2"></i>Aft assembly <small>STEP</small></button>
+        <button id="stl"><i data-lucide="network"></i>Surface <small>STL</small></button>
+        <button id="obj" disabled><i data-lucide="layers-2"></i>Interior surfaces <small>OBJ</small></button>
+        <button id="msh" disabled><i data-lucide="network"></i>Gmsh mesh <small>MSH</small></button>
+        <button id="csv" class="advancedOnly"><i data-lucide="download"></i>Area distribution <small>CSV</small></button>
+        <button id="json"><i data-lucide="file-json"></i>Project <small>JSON</small></button>
+      </div>
+    </div>
+    <button class="primary" id="generate"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"><path d="M10 1.6 19 17H1L10 1.6Zm0 15.4 4.5-7.7h-9L10 17Z"/></svg>Generate mesh</button>
+  </header>
+  <main>
+    <div class="views">
+      <section id="view3d" class="view">
+        <canvas id="viewport" aria-label="3D surface. Click the skin to center the orbit. Drag to orbit, right-drag to pan and scroll to zoom."></canvas>
+        <canvas id="overlay"></canvas>
+        <details id="modelTree" open hidden>
+          <summary>External models <span id="modelCount"></span></summary>
+          <div class="treeHeader"><label><input id="allModels" type="checkbox"> Show all</label><button id="treeImport" title="Import more models">+ Add</button></div>
+          <div id="modelList" role="group" aria-label="Imported models"></div>
+        </details>
+        <div class="viewhead">
+          <div class="popup">
+            <button data-menu="cameras"><i data-lucide="box"></i><span id="cameraName">Perspective</span><i data-lucide="chevron-down"></i></button>
+            <div class="menu" id="cameras" hidden>
+              <button data-camera="Perspective">Perspective</button>
+              <button data-camera="Side">Side</button>
+              <button data-camera="Top">Top</button>
+              <button data-camera="Front">Front</button>
+              <button id="fit">Fit model <small>F</small></button>
+            </div>
+          </div>
+          <div class="spacer"></div>
+          <div class="popup">
+            <button data-menu="layers" id="layerButton"><i data-lucide="sliders-horizontal"></i>Display<i data-lucide="chevron-down"></i></button>
+            <div class="menu right" id="layers" hidden>
+              <label>Translucent skin<input class="switch" id="translucent" type="checkbox"></label>
+              <div id="alphaControls" hidden>
+                <label for="opacity">Opacity <output id="opacityLabel"></output></label>
+                <input aria-label="Skin opacity" type="range" min="5" max="90" value="28" id="opacity">
+              </div>
+              <label>Interior structure<input class="switch" id="showInterior" type="checkbox" checked></label>
+              <label>Cabin layout<input class="switch" id="showCabin" type="checkbox" checked></label>
+              <label>Section lines<input class="switch" id="isoLines" type="checkbox" checked></label>
+              <label class="advancedOnly">Shape stations in 3D<input class="switch" id="stations3d" type="checkbox" checked></label>
+              <label class="advancedOnly">Cut at inspection slice<input class="switch" id="cut" type="checkbox"></label>
+              <label class="advancedOnly">Guide curves in 3D<input class="switch" id="guides3d" type="checkbox" checked></label>
+              <label class="advancedOnly">2D control polygon<input class="switch" id="polygon" type="checkbox"></label>
+              <label class="advancedOnly">Equal axis scale (1:1)<input class="switch" id="equalAxes" type="checkbox" checked></label>
+              <label class="advancedOnly">2D curvature combs<input class="switch" id="comb2d" type="checkbox" checked></label>
+              <label class="advancedOnly">3D curvature combs<input class="switch" id="comb3d" type="checkbox"></label>
+              <label class="advancedOnly">Logarithmic combs<input class="switch" id="combLog" type="checkbox"></label>
+              <label class="advancedOnly" for="combDensity">Teeth per span <output id="densityLabel"></output></label>
+              <input class="advancedOnly" aria-label="Comb density" type="range" min="3" max="7" step="1" value="5" id="combDensity">
+              <label class="advancedOnly" for="combScale"><span id="combUnits">Comb scale (m²)</span> <output id="combLabel">1.0</output></label>
+              <input class="advancedOnly" aria-label="Comb scale" type="range" min="0.2" max="8" value="1" step="0.2" id="combScale">
+            </div>
+          </div>
+          <div class="popup">
+            <button data-menu="modes" id="shading"><i data-lucide="layers-2"></i><span id="mode">Shaded</span><i data-lucide="chevron-down"></i></button>
+            <div class="menu right" id="modes" hidden>
+              <button data-mode="Shaded"><i data-lucide="layers-2"></i>Shaded</button>
+              <button data-mode="Gaussian"><i data-lucide="activity"></i>Gaussian curvature</button>
+              <button data-mode="Zebra"><i data-lucide="waves"></i>Zebra reflections</button>
+              <button data-mode="Wireframe"><i data-lucide="box"></i>Wireframe</button>
+              <button data-mode="Mesh" disabled><i data-lucide="network"></i>CFD mesh</button>
+            </div>
+          </div>
+          <i class="divider"></i>
+          <button id="stationToggle" class="icon advancedOnly" title="Show or hide shape stations" aria-label="Shape stations" aria-pressed="true"><i data-lucide="circle"></i></button>
+          <button id="grid" class="icon" title="Toggle grid" aria-pressed="true"><i data-lucide="grid-3x3"></i></button>
+          <button class="icon expand" title="Maximize view"><i data-lucide="maximize"></i></button>
+        </div>
+        <div id="legend" hidden>
+          <div>Gaussian curvature <small>K · m⁻²</small></div>
+          <div class="ramp"></div>
+          <div><small id="negative"></small><small>0</small><small id="positive"></small></div>
+          <label>Scale <input type="range" min="-3" max="3" step="0.1" value="0" id="kScale"></label>
+        </div>
+        <output id="probe" hidden></output>
+        <div id="cabPlayback" hidden>
+          <button id="cabPlay" class="primary">Run to doors</button>
+          <button id="cabPlayReset" title="Stop evacuation and reseat everyone" disabled>Reset</button>
+          <output id="cabTally"></output>
+          <button class="icon" id="cabMute" aria-label="Mute panic cries" title="Mute panic cries"><i data-lucide="volume-2"></i><i data-lucide="volume-x"></i></button>
+        </div>
+
+        <div id="busy"><span class="spinner"></span><span id="progress">Building surface…</span></div>
+        <button id="meshStats" hidden title="Mesh details"></button>
+      </section>
+      <section class="view editor" id="side"></section>
+      <section class="view editor" id="top"></section>
+      <section class="view editor advancedOnly" id="guideSide"></section>
+      <section class="view editor advancedOnly" id="guideTop"></section>
+    </div>
+    <aside>
+      <div class="inspector">
+        <button data-panel="shape" class="selected">Shape</button>
+        <button data-panel="structure">Structure</button>
+        <button data-panel="cabin">Cabin</button>
+        <button data-panel="cargo">Cargo</button>
+        <button data-panel="cockpit">Cockpit</button>
+        <button data-panel="aft">Aft cargo door</button>
+        <button data-panel="mesh">Mesh</button>
+        <button data-panel="external">External geometry</button>
+        <div class="spacer"></div><button class="icon" id="help" title="Editing help"><i data-lucide="circle-help"></i></button>
+      </div>
+      <div id="externalPanel" hidden>
+        <div class="group">
+          <div class="grouphead">External geometry<div class="spacer"></div><button class="outline" id="addModel">+ Import</button></div>
+          <p id="refEmpty">Add one or more STEP, GLB, STL or OBJ models. Select a model in the tree to position it.</p>
+          <div id="referenceControls" class="stack" hidden>
+            <select id="refChoice" aria-label="Active external model"></select>
+            <div class="row">
+              <label class="inline"><input class="switch" type="checkbox" id="refVisible">Show</label>
+              <small id="referenceName"></small>
+              <button id="refFit" class="outline">Fit</button>
+              <button id="refRemove" class="icon" title="Remove selected model"><i data-lucide="trash-2"></i></button>
+            </div>
+            <label class="row">Show only external models<input type="checkbox" class="switch" id="refOnly"></label>
+          </div>
+        </div>
+        <div id="refEdit" hidden>
+          <div class="group">
+            <div class="grouphead">Placement<div class="spacer"></div><button class="outline" id="refReset" title="Reset position, rotation and scales">Reset</button></div>
+            <div class="refTools"><button class="selected" data-ref-tool="move">Move handles</button><button data-ref-tool="rotate">Rotate handles</button></div>
+            <div class="row">Move <small>m</small></div>
+            <div class="fields"><label class="input"><b class="axis-x">X</b><input type="number" step=".1" id="refx" aria-label="Move X"></label><label class="input"><b class="axis-y">Y</b><input type="number" step=".1" id="refy" aria-label="Move Y"></label><label class="input"><b class="axis-z">Z</b><input type="number" step=".1" id="refz" aria-label="Move Z"></label></div>
+            <div class="row">Rotate <small>degrees</small></div>
+            <div class="fields"><label class="input"><b class="axis-x">X</b><input type="number" step="1" id="refrx" aria-label="Rotate X"></label><label class="input"><b class="axis-y">Y</b><input type="number" step="1" id="refry" aria-label="Rotate Y"></label><label class="input"><b class="axis-z">Z</b><input type="number" step="1" id="refrz" aria-label="Rotate Z"></label></div>
+            <p>Drag X, Y or Z to move. Drag ↻ horizontally to rotate about the model centre.</p>
+            <div class="row"><label for="refscale">Uniform scale</label><div class="input"><input type="number" min=".00000001" step="any" id="refscale"></div></div>
+            <div class="fields"><label class="input"><b class="axis-x">X</b><input type="number" step="any" id="refsx" aria-label="Scale X"></label><label class="input"><b class="axis-y">Y</b><input type="number" step="any" id="refsy" aria-label="Scale Y"></label><label class="input"><b class="axis-z">Z</b><input type="number" step="any" id="refsz" aria-label="Scale Z"></label></div>
+            <p>Axis scales multiply the uniform scale. Use 0.001 for millimetre OBJ or STL files.</p>
+          </div>
+          <div class="group">
+            <div class="grouphead">Cutting planes<div class="spacer"></div><button id="refAddPlane" class="outline">+ Plane</button></div>
+            <div id="refPlanes"></div>
+            <p>Planes stay fixed in aircraft coordinates. Keep either side of the plane. Cuts leave open edges.</p>
+            <button class="outline" id="refSave">Export visible part · OBJ</button>
+            <p>Save studio keeps all models and edits. The fuselage CAD and CFD exports exclude external geometry.</p>
+          </div>
+        </div>
+      </div>
+      <div class="group" id="groundGroup">
+        <div class="grouphead">Geometry</div>
+        <div class="row"><label for="groundZ">Ground Z</label><div class="input"><input type="number" step=".05" id="groundZ" min="-100" max="30"><small>m</small></div><button class="outline" id="drawingSheet" title="Open a dimensioned technical drawing in a new tab">Drawing ↗</button></div>
+        <label class="row" for="cutEnabled">Cutting plane<div class="spacer"></div><input id="cutEnabled" class="switch" type="checkbox"></label>
+        <div class="stack" id="lengthSettings" hidden>
+          <div class="select"><select id="lengthMode" aria-label="Change body length"><option value="stretch">Stretch · Insert a section</option><option value="shorten">Shorten · Remove between planes</option></select><i data-lucide="chevron-down"></i></div>
+          <div class="fields">
+            <label>Plane A · X<div class="input"><input type="number" id="cutFirst" step=".1"><small>m</small></div></label>
+            <label id="stretchInput">Stretch by<div class="input"><input type="number" id="plugLength" step=".1" min=".05"><small>m</small></div></label>
+            <label id="secondPlane" hidden>Plane B · X<div class="input"><input type="number" id="cutLast" step=".1"><small>m</small></div></label>
+          </div>
+          <label class="row">Move layout with skin<div class="spacer"></div><input class="switch" id="carryLayout" type="checkbox" checked></label>
+          <p>Drag A or B in 3D or either drawing. <span id="lengthHelp"></span></p>
+          <div class="row"><output id="newLength"></output><div class="spacer"></div><button id="applyLength" class="primary">Stretch</button></div>
+        </div>
+      </div>
+      <div id="structurePanel" hidden>
+        <div class="group">
+          <div class="grouphead">Interior layout<div class="spacer"></div><label class="inline">Translucent<input id="seeThrough" type="checkbox" class="switch"></label></div>
+          <canvas id="frameSection" aria-label="Interior section"></canvas>
+          <div class="row"><label for="frameSlice">Section X</label><input id="frameSlice" type="range" step=".01"><small id="frameSliceX"></small></div>
+          <p id="layoutNote" hidden></p>
+          <div class="grouphead">Interior hull</div>
+          <div class="row"><label for="linerInset">Radial inset</label><div class="input"><input id="linerInset" type="number" min="0" max="2" step=".01"><small>m</small></div><label class="inline">Show hull<input type="checkbox" class="switch" id="linerInsetShow" ></label></div>
+          <p>Inset from the exterior toward each section center. Fit checks stay active when the hull is hidden.</p>
+          <p id="structureClash" hidden></p>
+        </div>
+        <div class="group" id="decks">
+          <div class="grouphead"><i></i>Decks<div class="spacer"></div><button class="outline" id="addFloor"><i data-lucide="plus"></i>Deck</button></div>
+          <div id="floorControls" class="stack" hidden>
+            <div class="row"><div class="select"><select id="floorChoice" aria-label="Active deck"></select><i data-lucide="chevron-down"></i></div><button class="icon" id="deleteFloor" title="Remove deck"><i data-lucide="trash-2"></i></button></div>
+            <div class="row"><label for="floorZ">Elevation Z</label><input type="range" step=".01" id="floorLevel" aria-label="Deck elevation"><div class="input"><input id="floorZ" type="number" step=".01"><small>m</small></div></div>
+            <div class="row"><label for="deckThickness">Thickness</label><div class="input"><input id="deckThickness" type="number" min="0" max="3" step=".01"><small>m</small></div></div>
+            <div class="fields"><label>Start X<div class="input"><input type="number" id="floorStart" step=".1"><small>m</small></div></label><label>End X<div class="input"><input type="number" id="floorEnd" step=".1"><small>m</small></div></label></div>
+          </div>
+          <p>Drag a deck in side view, in the section above, or by its D handle in 3D. In top view, drag Start and End to set the green deck limits. Thickness extends downward.</p>
+        </div>
+        <div class="group" id="ribs">
+          <div class="grouphead"><i></i>Frames<div class="spacer"></div><button id="placeFrame" class="outline">Place in side view</button></div>
+          <div id="frameControls" class="stack" hidden>
+            <div class="row"><div class="select"><select id="frameChoice" aria-label="Selected frame"></select><i data-lucide="chevron-down"></i></div><button class="icon" id="deleteFrame" title="Remove frame"><i data-lucide="trash-2"></i></button></div>
+          </div>
+          <div class="fields">
+            <label>Station X<div class="input"><input type="number" id="frameX" step=".1"><small>m</small></div></label>
+            <label>Inward height<div class="input"><input type="number" id="frameDepth" step=".01" value=".12"><small>m</small></div></label>
+          </div>
+          <button class="outline" id="addFrame"><i data-lucide="plus"></i>Frame at section</button>
+          <details><summary>Repeat frame along X</summary>
+            <div class="fields"><label>Pitch<div class="input"><input id="framePitch" type="number" value="0.55" min=".01" step=".05"><small>m</small></div></label><label>Copies<div class="input"><input type="number" id="copies" min="1" max="239" value="8" step="1"></div></label></div>
+            <button id="repeatFrame" class="outline">Add copies aft</button>
+          </details>
+          <p id="frameTip">Drag an orange frame along X. Adjust its height toward the section center.</p>
+        </div>
+        <div class="group" id="pressure">
+          <div class="grouphead"><i></i>Rear pressure bulkhead<div class="spacer"></div><input aria-label="Rear pressure bulkhead" class="switch" type="checkbox" id="bulkEnabled"></div>
+          <div id="bulkControls" class="stack" hidden>
+            <div class="fields"><label>Rim X<div class="input"><input type="number" id="bulkX" step=".1"><small>m</small></div></label><label>Skin clearance<div class="input"><input type="number" id="bulkClear" min="0" step=".01"><small>m</small></div></label></div>
+            <div class="row"><label for="bulkRise">Depth</label><div class="input"><input type="number" id="bulkRise" min="0" step=".05"><small>m</small></div><button id="bulkHemisphere" class="outline">Hemisphere</button></div>
+            <label class="row" for="bulkTranslucent">Translucent bulkhead<div class="spacer"></div><input class="switch" type="checkbox" id="bulkTranslucent"></label>
+            <output id="bulkInfo"></output>
+            <p>Drag the pink rim in side view. A frame joins the skin to the inscribed circle. Zero depth gives a flat disk.</p>
+          </div>
+        </div>
+        <div class="group"><p>Save parts with the project or export Interior surfaces as OBJ. STEP, STL and CFD use the exterior skin.</p></div>
+      </div>
+      <div id="cabinPanel" hidden>
+        <div class="group" id="cabHeader">
+          <div class="grouphead"><span id="deckTitle">Cabin layout</span><div class="spacer"></div><button id="cabFocus" class="outline"><i data-lucide="scan"></i>Fit deck</button></div>
+          <div class="row">
+            <label for="cabDeck">Active deck</label><div class="select"><select id="cabDeck" aria-label="Active deck"></select><i data-lucide="chevron-down"></i></div>
+            <label class="inline">Open roof<input id="cabRoof" class="switch" type="checkbox" checked></label>
+          </div>
+          <div id="cabModes">
+            <button data-cabin="seats">Seats &amp; exits</button><button data-cabin="services">Services</button>
+          </div>
+          <div id="needFloor" class="stack" hidden>
+            <p>Add a deck first. Adjust its elevation and limits in Structure.</p>
+            <button class="outline" id="makeFloor"><i data-lucide="plus"></i>Add deck</button>
+          </div>
+          <div id="cabEmpty" class="stack">
+            <p>Add a door or seating block to start. An empty fuselage gets a deck automatically.</p>
+            <button class="outline" id="cabExample"><i data-lucide="layers-2"></i>Load example cabin</button>
+          </div>
+          <div id="cabCounts"><span><strong id="cabSeats">0</strong> seats</span><span><strong id="cabDoors">0</strong> exits</span><span><strong id="cabPax">0</strong> aboard</span></div>
+          <p id="cabWarning" hidden></p>
+          <details id="clashDetails" hidden><summary id="clashTitle"></summary><div id="clashList"></div></details>
+        </div>
+        <div class="group" id="loadGroup" hidden>
+          <div class="grouphead" id="loadTitle">Unit load devices</div>
+          <div class="row"><div class="select"><select aria-label="Equipment type" id="loadType"></select><i data-lucide="chevron-down"></i></div><button class="outline" id="loadAdd"><i data-lucide="plus"></i>Add</button></div>
+          <div class="stack" id="loadFields" hidden>
+            <div class="row"><div class="select"><select aria-label="Installed equipment" id="loadPick"></select><i data-lucide="chevron-down"></i></div><button class="icon" title="Remove equipment" id="loadDelete"><i data-lucide="trash-2"></i></button></div>
+            <div class="fields"><label>Center X<div class="input"><input id="loadX" type="number" step=".01"><small>m</small></div></label><label>Base Y<div class="input"><input id="loadY" type="number" step=".01"><small>m</small></div></label></div>
+            <div class="stack" id="serviceSize"><div class="fields"><label>Length<div class="input"><input id="loadL" type="number" step=".01"><small>m</small></div></label><label>Width<div class="input"><input id="loadW" type="number" step=".01"><small>m</small></div></label><label>Height<div class="input"><input id="loadH" type="number" step=".01"><small>m</small></div></label></div></div>
+            <small id="loadSize"></small>
+            <div class="row"><label class="inline">Overhang left<input type="checkbox" class="switch" id="loadFlip" ></label><button class="outline" id="loadCopy"><i data-lucide="layers-2"></i>Duplicate</button></div>
+            <p id="loadResult"></p>
+          </div>
+          <p>Drag a unit in top view. You can also move services in side view or in 3D. The base stays on the active deck.</p>
+        </div>
+        <div class="group" id="cargoCheck" hidden>
+          <div class="grouphead">Clearance section<div class="spacer"></div><small id="loadStation"></small></div>
+          <canvas id="loadSection" aria-label="Cargo and inner hull section"></canvas>
+          <div class="row"><label for="loadSlice">Station</label><input id="loadSlice" type="range" step=".01"><button class="outline" id="loadSnap"><i data-lucide="scan"></i>To frame</button></div>
+          <div class="row"><label for="cargoInset">Radial inset</label><div class="input"><input id="cargoInset" type="number" min="0" max="2" step=".01"><small>m</small></div><label class="inline">Show hull<input type="checkbox" class="switch" id="cargoInsetShow" ></label></div>
+          <p>Dashed cyan marks the inner hull. Orange shows a frame at this station. Red indicates a clash anywhere on the unit.</p>
+        </div>
+        <div class="group" id="cargoDoors" hidden>
+          <div class="grouphead">Cargo doors<div class="spacer"></div><button class="outline" id="hatchAdd"><i data-lucide="plus"></i>Side</button><button class="outline" id="rampAdd">Aft ↗</button></div>
+          <div class="stack" id="hatchFields" hidden>
+            <div class="row"><div class="select"><select aria-label="Cargo door" id="hatchPick"></select><i data-lucide="chevron-down"></i></div><button class="icon" title="Remove cargo door" id="hatchDelete"><i data-lucide="trash-2"></i></button></div>
+            <div class="row"><div class="select"><select aria-label="Cargo door side" id="hatchSide"><option value="-1">Left</option><option value="1">Right</option><option value="0">Rear ramp</option></select><i data-lucide="chevron-down"></i></div><label class="inline">Open<input type="checkbox" class="switch" id="hatchOpen" ></label></div>
+            <div class="fields"><label>Center / hinge X<div class="input"><input id="hatchX" type="number" step=".01"><small>m</small></div></label><label>Sill above deck<div class="input"><input id="hatchSill" type="number" step=".01"><small>m</small></div></label></div>
+            <div class="fields"><label>Clear width<div class="input"><input id="hatchW" type="number" step=".01"><small>m</small></div></label><label>Clear height<div class="input"><input id="hatchH" type="number" step=".01"><small>m</small></div></label></div>
+            <div id="rampFields"><div class="fields"><label>Ramp length<div class="input"><input id="rampLength" type="number" step=".01"><small>m</small></div></label><label>Slope down<div class="input"><input id="legacyAngle" type="number" step="1"><small>°</small></div></label></div></div>
+            <p id="hatchResult"></p>
+          </div>
+          <p>Side doors follow the skin. Choose Aft cargo door to cut the ramp and upper door from a payload envelope.</p>
+        </div>
+<div id="aftTools" hidden>
+  <div class="group">
+    <div class="grouphead">Payload envelope<div class="spacer"></div><label class="inline" title="Turn off to remove the assembly. Undo restores it.">Cut skin<input type="checkbox" class="switch" id="aftEnabled"></label></div>
+    <p id="aftNote">Create the payload on this deck. The outer box cuts the loft and the pink plane splits the resulting skin.</p>
+    <button class="outline" id="goAftDeck" hidden>Switch to aft door deck</button>
+    <div class="stack" id="aftBox">
+      <div class="fields"><label>Length<div class="input"><input type="number" step=".01" id="aftL"><small>m</small></div></label><label>Width<div class="input"><input type="number" step=".01" id="aftW"><small>m</small></div></label><label>Height<div class="input"><input type="number" step=".01" id="aftH"><small>m</small></div></label></div>
+<div class="fields"><label>Forward X<div class="input"><input type="number" step=".01" id="aftX"><small>m</small></div></label><label>Center Y<div class="input"><input type="number" step=".01" id="aftY"><small>m</small></div></label><label>Base Z<div class="input"><input type="number" step=".01" id="aftZ"><small>m</small></div></label></div>
+<div class="fields"><label>Each side<div class="input"><input type="number" step=".01" id="aftSide"><small>m</small></div></label><label>Top clearance<div class="input"><input type="number" step=".01" id="aftTop"><small>m</small></div></label></div>
+      <div class="row"><label class="inline">Show payload<input class="switch" type="checkbox" id="aftPayload" checked></label><label class="inline">Guides<input class="switch" type="checkbox" id="aftGuides" checked></label></div>
+      <div class="row"><button id="aftFloor" class="outline">Set on deck</button><button id="aftFocus" class="outline">Fit opening</button></div>
+      <output id="aftStatus"></output>
+    </div>
+  </div>
+  <div id="aftMotion">
+    <div class="group">
+      <div class="grouphead">Separation plane</div>
+      <div class="fields"><label>Z at midpoint<div class="input"><input type="number" step=".01" id="aftSplit"><small>m</small></div></label><label>Pitch<div class="input"><input type="number" step="1" id="aftTilt"><small>°</small></div></label></div>
+      <p>Drag the pink center to shift the plane and its end to tilt. Drag the orange and blue markers to relocate the hinges.</p>
+      <button id="aftSnap" class="outline">Fit hinges to cut</button>
+    </div>
+    <div class="group" id="rampGroup">
+  <div class="grouphead">Ramp hinge · parallel to Y</div>
+  <div class="fields"><label>Hinge X<div class="input"><input type="number" step=".01" id="rampHX"><small>m</small></div></label><label>Hinge Z<div class="input"><input type="number" step=".01" id="rampHZ"><small>m</small></div></label><label>Rotation<div class="input"><input type="number" step="1" id="rampAngle"><small>°</small></div></label></div>
+  <input type="range" min="-180" max="180" step=".5" id="rampSpin" aria-label="Ramp rotation">
+</div>
+    <div class="group" id="leafGroup">
+  <div class="grouphead">Door hinge · parallel to Y</div>
+  <div class="fields"><label>Hinge X<div class="input"><input type="number" step=".01" id="leafHX"><small>m</small></div></label><label>Hinge Z<div class="input"><input type="number" step=".01" id="leafHZ"><small>m</small></div></label><label>Rotation<div class="input"><input type="number" step="1" id="leafAngle"><small>°</small></div></label></div>
+  <input type="range" min="-180" max="180" step=".5" id="leafSpin" aria-label="Door rotation">
+</div>
+    <div class="group">
+      <div class="row"><button class="outline" id="aftShut">Close both</button><button class="outline" id="aftObj">Cut assembly OBJ</button></div>
+    </div>
+    <div class="group">
+      <div class="grouphead">STEP surfaces</div>
+      <div class="row">
+        <div class="select"><select id="aftPart" aria-label="Aft surfaces to export">
+          <option value="assembly">Cut assembly</option>
+          <option value="ramp">Ramp only</option>
+          <option value="door">Door only</option>
+          <option value="skin">Cut skin only</option>
+        </select><i data-lucide="chevron-down"></i></div>
+        <button id="aftStep" class="primary" disabled><i data-lucide="download"></i>STEP</button>
+      </div>
+      <p>OpenCASCADE trims the loft at the clearance box and separation plane. Surfaces use millimetres and the current hinge angles. Choose Close both for the fitted position.</p>
+    </div>
+  </div>
+</div>
+        <div class="group" id="flightGroup" hidden>
+          <div class="grouphead">Pilot station<div class="spacer"></div><label class="inline">Install<input type="checkbox" class="switch" id="pilotEnabled" ></label></div>
+          <p id="pilotInfo">Place the seat on this deck. The design eye point moves with the seat.</p>
+          <button class="outline" id="pilotMove" hidden>Switch to pilot deck</button>
+          <div id="pilotFields" class="stack" hidden>
+            <div class="row"><label class="inline">Two pilots<input type="checkbox" class="switch" id="pilotPair"></label><label class="inline">Mirror<input type="checkbox" class="switch" id="pilotLink"></label></div>
+            <div class="select"><select id="pilotPick" aria-label="Pilot to edit"><option value="0">Pilot 1</option><option value="1">Pilot 2</option></select><i data-lucide="chevron-down"></i></div>
+            <div class="fields"><label>Seat X<div class="input"><input id="pilotX" type="number" step=".01"><small>m</small></div></label><label>Seat Y<div class="input"><input id="pilotY" type="number" step=".01"><small>m</small></div></label></div>
+            <div class="fields"><label>Seat Z above deck<div class="input"><input id="pilotCushion" type="number" step=".01" min=".25" max="1.3"><small>m</small></div></label><label>Pilot height<div class="input"><input id="pilotH" type="number" step=".01" min="1.2" max="2.3"><small>m</small></div></label></div>
+            <div class="grouphead">Design eye point</div>
+            <output id="eyeCoords"></output>
+            <p>Drag the blue seat in side view for X and Z, or in top view for X and Y. Pilot height scales the seated figure and sets the eye point.</p>
+            <button class="outline" id="pilotFocus">Fit cockpit</button>
+          </div>
+        </div>
+        <div class="group" id="visionGroup" hidden>
+          <div class="grouphead">Windshield coverage</div>
+          <div class="fields"><label>Extra up<div class="input"><input type="number" step=".5" id="glassUp"><small>°</small></div></label><label>Extra down<div class="input"><input type="number" step=".5" id="glassDown"><small>°</small></div></label></div>
+<div class="fields"><label>Extra inboard<div class="input"><input type="number" step=".5" id="glassIn"><small>°</small></div></label><label>Side split<div class="input"><input type="number" step=".5" id="glassSplit"><small>°</small></div></label></div>
+          <p>Drag cyan upper and lower edges in side view. In top view, move the cyan inboard edge or purple split. The diagram shows the baseline viewing angles.</p>
+          <canvas id="sightDiagram" aria-label="Advisory field of view from the pilot eye point"></canvas>
+          <div id="glassReport"></div>
+          <p>Estimated on the loft using <a href="https://www.faa.gov/documentlibrary/media/advisory_circular/ac_25_773-1.pdf#page=4" target="_blank" rel="noopener">FAA AC 25.773-1 §4c</a>. Front spans are projected Y × Z, side spans X × Z.</p>
+          <p><a href="https://www.law.cornell.edu/cfr/text/14/25.773" target="_blank" rel="noopener">14 CFR §25.773</a> sets visibility requirements. These estimates omit landing sight lines, posts, optics and weather testing. They cannot establish compliance.</p>
+        </div>
+        <div class="group" id="cabAnimation">
+          <div class="grouphead">Passengers<div class="spacer"></div><button id="cabFill" class="outline">Fill seats</button></div>
+          <div class="row"><button id="cabSlides" class="outline" aria-pressed="false">Show slides</button><small>Left exits only</small></div>
+          <p>Drag a seating block or service in the cabin. Double-click a block to edit it, or a side-view door to set its type and sill.</p>
+          <div class="row">
+            <button id="cabRun" class="primary" disabled>Run to doors</button>
+            <button id="cabReset" class="outline" title="Stop evacuation and reseat everyone" disabled>Reset</button>
+            <div class="select"><select aria-label="Playback speed" id="cabSpeed"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select><i data-lucide="chevron-down"></i></div>
+          </div>
+          <div class="row">
+            <label for="cabVolume">Panic cries</label>
+            <input id="cabVolume" type="range" min="0" max="100" value="30">
+            <output id="cabLevel" for="cabVolume"></output>
+          </div>
+          <div id="cabStatus" role="status"></div>
+          <progress id="cabProgress" max="1" value="0" hidden></progress>
+          <p>Concept animation only. No evacuation time or safety rating is calculated.</p>
+        </div>
+        <div class="group" id="cabPortals">
+          <div class="grouphead"><i></i>Doors<div class="spacer"></div><button class="outline" id="cabAddDoor"><i data-lucide="plus"></i>Door</button></div>
+          <div class="stack" id="cabDoorSettings" hidden>
+            <div class="row"><div class="select"><select aria-label="Selected door" id="cabDoor"></select><i data-lucide="chevron-down"></i></div>
+              <button id="cabRemoveDoor" class="icon" title="Delete door"><i data-lucide="trash-2"></i></button></div>
+            <div class="fields">
+              <label>Opening<select id="cabType" aria-label="Door type"></select></label>
+              <label>Side<select id="cabSide" aria-label="Door side"><option value="-1">Left</option><option value="1">Right</option><option value="0">Both sides</option></select></label>
+            </div>
+            <div class="fields">
+              <label>Center X<div class="input"><input id="cabDX" type="number" step=".1"><small>m</small></div></label>
+              <label>Center Z<div class="input"><input id="cabDZ" type="number" step=".01"><small>m</small></div></label>
+            </div>
+            <div class="row"><small id="cabDoorSize"></small><button class="outline" id="cabAlign">Sill to deck</button></div>
+            <label class="inline">Lock sill to deck<input type="checkbox" class="switch" id="cabSillLock"></label>
+          </div>
+          <p>Drag a door in side view to set X and Z. Its Y follows the fuselage skin. Hold Shift to bypass sill snapping.</p>
+        </div>
+        <div class="group" id="cabBlocks">
+          <div class="grouphead"><i id="blockSwatch"></i>Seating blocks<div class="spacer"></div><button class="outline" id="cabAddBlock"><i data-lucide="plus"></i>Block</button></div>
+          <div class="stack" id="cabBlockSettings" hidden>
+            <div class="row">
+              <div class="select"><select id="cabBlock" aria-label="Selected seating block"></select><i data-lucide="chevron-down"></i></div>
+              <button id="cabRemoveBlock" class="icon" title="Delete block"><i data-lucide="trash-2"></i></button>
+            </div>
+            <div class="fields">
+              <label>Seats abreast<div class="input"><input id="cabPattern" list="cabPatterns" type="text" placeholder="3+3" autocomplete="off"></div></label>
+              <label>Aisle widths<div class="input"><input type="text" id="cabGaps" placeholder="0.48" autocomplete="off"><small>m</small></div></label>
+              <datalist id="cabPatterns"><option value="1+1"><option value="1+2"><option value="2+2"><option value="3+3"><option value="2+3+2"><option value="2+4+2"><option value="3+3+3"><option value="3+4+3"></datalist>
+            </div>
+            <div class="fields">
+              <label>First row X<div class="input"><input type="number" id="cabStart" step=".1"><small>m</small></div></label>
+              <label>Y offset<div class="input"><input type="number" id="cabOffset" step=".01"><small>m</small></div></label>
+            </div>
+            <div class="fields">
+              <label>Seat width<div class="input"><input type="number" id="cabWidth" step=".01"><small>m</small></div></label>
+              <label>Row pitch<div class="input"><input type="number" id="cabPitch" step=".01"><small>m</small></div></label>
+            </div>
+            <div class="fields">
+              <label>Rows<div class="input"><input type="number" id="cabRows" min="1" step="1"></div></label>
+              <label>Seats<div class="input"><input type="number" id="cabCount" min="1" step="1"></div></label>
+            </div>
+            <small id="cabSpan"></small>
+            <p>Use + for an aisle. Enter one width for all aisles or a comma-separated list. Set Seats for a partial last row. Drag a block in top or 3D view for X and Y, or side view for X. Hold Shift to keep Y fixed. Double-click to edit.</p>
+          </div>
+        </div>
+      </div>
+      <form id="meshForm" hidden>
+        <div class="group">
+          <div class="grouphead">Gmsh settings</div>
+          <div class="select"><select aria-label="Mesh domain" id="domain"><option value="external">External flow · Tetrahedra</option><option value="surface">Body surface · Triangles</option></select><i data-lucide="chevron-down"></i></div>
+          <div class="row"><label for="size">Target wall element size</label><div class="input"><input id="size" type="number" step="any" value=".42" required><small>m</small></div></div>
+          <p id="domainInfo"></p>
+        </div>
+        <div class="group" id="boxSettings">
+          <div class="grouphead">Flow domain<div class="spacer"></div><button type="button" class="outline" id="autoBox">Reset to defaults</button></div>
+          <div class="fields"><label>Before nose<div class="input"><input id="upstream" type="number" min=".01" step="any" required><small>m</small></div></label><label>After tail<div class="input"><input id="downstream" type="number" min=".01" step="any" required><small>m</small></div></label></div>
+          <div class="fields"><label>Width Y<div class="input"><input id="width" type="number" min=".02" step="any" required><small>m</small></div></label><label>Height Z<div class="input"><input id="height" type="number" min=".02" step="any" required><small>m</small></div></label></div>
+          <small id="boxSize"></small>
+          <div class="row"><label for="outlineBox">Preview domain box</label><input class="switch" type="checkbox" id="outlineBox"></div>
+          <div class="actions"><button type="button" class="outline" id="fitBody">Fit body</button><button type="button" class="outline" id="fitBox">Fit domain</button></div>
+        </div>
+        <div class="group">
+          <button class="primary" id="buildMesh" type="submit">Generate mesh</button>
+          <p id="meshInfo" hidden></p>
+          <button class="outline" id="download" type="button" hidden><i data-lucide="download"></i>Download .msh</button>
+        </div>
+        <div class="group" id="meshLayers" hidden>
+          <div class="grouphead">Mesh display</div>
+          <div class="row"><label for="wall">Fuselage triangles</label><input class="switch" type="checkbox" id="wall" checked></div>
+          <div class="stack" id="fluidLayers">
+            <div class="row"><label for="outerMesh">Domain triangles</label><input class="switch" type="checkbox" id="outerMesh"></div>
+            <p class="swatches"><b>Inlet</b><b>Outlet</b><b>Farfield</b></p>
+            <label>Volume mesh<div class="select"><select id="cells"><option value="off">Hidden</option><option value="all">All tetrahedral edges</option><option value="0">Section X · YZ</option><option value="1">Section Y · XZ</option><option value="2">Section Z · XY</option></select><i data-lucide="chevron-down"></i></div></label>
+            <div class="row" id="planeRow" hidden><label for="plane">Slice</label><input type="range" id="plane" step="any"><div class="input"><input type="number" id="planeX" step="any" aria-label="Mesh slice position"><small>m</small></div></div>
+          </div>
+        </div>
+      </form>
+      <div class="advancedOnly" id="profilePanel">
+        <div class="group">
+          <div class="guideTabs">
+            <button data-guide="crown">Crown</button><button data-guide="keel">Keel</button><button data-guide="maxWidth">Max width</button><button data-guide="width">Half-breadth</button>
+          </div>
+          <div class="row" id="breadthGuide" hidden><span id="widthMode"></span><button id="centerWidth" class="outline" title="Restore the automatic midline with a horizontal nose tangent">Recenter</button></div>
+          <div class="row">
+            <div class="select"><select id="anchor" aria-label="Guide point"></select><i data-lucide="chevron-down"></i></div>
+            <button id="newPoint" class="outline" title="Insert guide point"><i data-lucide="plus"></i>Point</button>
+            <button id="dropPoint" class="icon" title="Delete guide point"><i data-lucide="trash-2"></i></button>
+          </div>
+          <div class="fields">
+            <label class="input"><b class="axis-x">X</b><input id="ax" aria-label="Guide X" type="number" step=".05"><small>m</small></label>
+            <label class="input"><b id="ayLabel" class="axis-z">Z</b><input id="ay" aria-label="Guide ordinate" type="number" step=".05"><small>m</small></label>
+          </div>
+          <div class="row"><small id="anchorLimits"></small><small>Double-click point for constraints</small></div>
+          <small id="guideWarning" hidden></small>
+          <div class="continuity">
+            <label for="lock">G² lock<input id="lock" class="switch" type="checkbox"></label>
+            <small>Left</small><small>Right</small>
+            <span>Tangent °</span>
+            <div class="input"><input id="tanL" type="number" min="-90" max="90" step="1" aria-label="Left tangent"></div>
+            <div class="input"><input id="tanR" type="number" min="-90" max="90" step="1" aria-label="Right tangent"></div>
+            <span>Curvature m⁻¹</span>
+            <div class="input"><input id="curvL" type="number" step=".01" aria-label="Left curvature"></div>
+            <div class="input"><input id="curvR" type="number" step=".01" aria-label="Right curvature"></div>
+            <button id="setRadius" class="outline" title="Set the radius of curvature on one or both sides">Radius…</button>
+            <output id="radiusL" title="Left radius of curvature"></output><output id="radiusR" title="Right radius of curvature"></output>
+          </div>
+          <small id="radiusLimit" hidden>Guide would fold back in X. The radii shown are the achieved values.</small>
+        </div>
+        <div class="group">
+          <div class="grouphead">Inspection slice <div class="spacer"></div><div class="input"><b>X</b><input id="sliceX" type="number" step=".1" aria-label="Inspection X"><small>m</small></div></div>
+          <input type="range" id="slice" step=".01" aria-label="Slice position">
+          <div class="inspection">
+            <canvas id="profileSection" aria-label="Lamé section at inspection slice"></canvas>
+            <div><small>Width</small><strong id="breadth"></strong><small>Height</small><strong id="depth"></strong><small>Area</small><strong id="sliceArea"></strong></div>
+          </div>
+          <small id="laws"></small>
+          <small id="sectionWidthZ"></small>
+          <div class="areaHeading">Area distribution <small id="peak"></small></div>
+          <canvas id="areas" title="Click or drag to move the inspection slice"></canvas>
+        </div>
+        <div class="group">
+          <div class="grouphead">Shape stations <div class="spacer"></div><button class="outline" id="insertStation"><i data-lucide="plus"></i>At slice</button><button class="icon" id="removeStation" title="Delete station"><i data-lucide="trash-2"></i></button></div>
+          <div class="row">
+            <div class="select"><select id="station" aria-label="Active shape station"></select><i data-lucide="chevron-down"></i></div>
+            <div class="input"><b>X</b><input id="stationX" type="number" step=".1" aria-label="Station X"><small>m</small></div>
+          </div>
+          <div class="row"><label for="sym">Link all exponents</label><input id="sym" class="switch" type="checkbox"></div>
+          <div id="exponents"></div>
+          <div class="row"><label for="slices">Loft slices</label><input id="sliceCount" type="range" aria-label="Loft slice count" min="24" max="140" step="1"><div class="input"><input id="slices" type="number" min="24" max="140"></div></div>
+        </div>
+      </div>
+      <div id="simplePanel">
+      <div class="group">
+        <div class="grouphead">Control point<div class="spacer"></div>
+          <div class="pointnav"><button id="prev" title="Previous point"><i data-lucide="chevron-left"></i></button><span id="point">P05</span><button id="next" title="Next point"><i data-lucide="chevron-right"></i></button></div>
+        </div>
+        <div class="fields">
+          <label class="input"><b class="axis-x">X</b><input id="x" aria-label="X position in meters" type="number" step="0.05"></label>
+          <label class="input"><b class="axis-y">Y</b><input id="y" aria-label="Y position in meters" type="number" step="0.05"></label>
+          <label class="input"><b class="axis-z">Z</b><input id="z" aria-label="Z position in meters" type="number" step="0.05"></label>
+        </div>
+        <div class="row"><label for="w">Weight</label><input id="weights" aria-label="Weight slider" type="range" min="0.2" max="4" step="0.05"><div class="input"><input id="w" type="number" step="0.05" min="0.2" max="4"></div></div>
+        <div class="actions">
+          <button class="outline" id="add"><i data-lucide="plus"></i>Add point</button>
+          <button class="outline" id="delete" title="Delete selected control point"><i data-lucide="trash-2"></i>Delete</button>
+        </div>
+      </div>
+      <div class="group">
+        <div class="grouphead">Cross section<div class="spacer"></div><span class="shape"><i data-lucide="circle"></i>Circular</span></div>
+        <div id="sectionView">
+          <canvas id="circle" aria-label="Cross section at the selected control point"></canvas>
+          <small>YZ</small>
+        </div>
+        <div class="row"><label for="r">Radius</label><input id="radii" aria-label="Radius slider" type="range" min="0.04" max="4" step="0.01"><div class="input"><input id="r" type="number" step="0.01" min="0.04" max="4"><small>m</small></div></div>
+      </div>
+      <div class="group">
+        <div class="grouphead">Loft settings</div>
+        <div class="row"><label for="degree">Guide degree</label><div class="select"><select id="degree"><option value="3">Cubic (3)</option><option value="2">Quadratic (2)</option></select><i data-lucide="chevron-down"></i></div></div>
+        <div class="row"><label for="sections">Sections</label><div class="stepper">
+          <button id="less" title="Fewer sections"><i data-lucide="minus"></i></button><input id="sections" type="number" min="9" max="49" step="1"><button id="more" title="More sections"><i data-lucide="plus"></i></button>
+        </div></div>
+        <div class="row"><label for="lines">Show sections</label><input class="switch" id="lines" type="checkbox" checked></div>
+      </div>
+      </div>
+    </aside>
+  </main>
+  <footer>
+    <span id="connection"><i></i><span id="status">Connecting to Julia…</span></span>
+    <i class="divider"></i>
+    <span id="kernel">OpenCASCADE</span>
+    <div class="spacer"></div>
+    <span>Length <strong id="length">—</strong></span><i class="divider"></i>
+    <span>Area <strong id="area">—</strong></span><i class="divider"></i>
+    <span>Volume <strong id="volume">—</strong></span>
+  </footer>
+  <dialog id="helpDialog">
+    <div class="dialoghead"><h2>Editing the loft</h2><button class="icon close" title="Close"><i data-lucide="x"></i></button></div>
+    <p>Use ↗ in a drawing to open it in a new tab. Scroll to zoom, right-drag to pan and press F to fit. In an embedded drawing, start with Alt+wheel. Close the tab to return the drawing.</p>
+    <p>Drag a rectangle on empty space to zoom. Double-click the background to fit. Double-click a point to constrain movement or link its height to its previous or next neighbour. Choose Free to unlink.</p>
+    <div class="advancedOnly">
+      <p>Drag crown, keel and half-breadth points. In side view, select Max width to move the widest chord up or down. The nose tangent stays horizontal. Recenter restores the automatic midline. The nose and tail points stay linked along X. Double-click a tail point to lock the base height or width. Choose + Point, then click in the drawing to insert a point. Double-click a point to edit or delete it. Drag pink and gold handles for the tangent angles.</p>
+      <p>Double-click the nose to set a shared radius and G2 or G3 continuity in each view. The common tangent is vertical. Use Radius… on an interior point to enter a bend radius for one side or both. Unequal radii retain at most G1. At an interior anchor, G1 matches tangents, G2 also matches curvature, and G3 matches its rate of change where possible. Choose which side adapts. To keep the straight crown aft of a join, choose Adapt left · keep right. Use Display for comb scale and density.</p>
+      <p>Drag station markers to move the shape controls. Drag the gold slice handle in 3D or either drawing, or scrub the area plot to inspect a section, then choose At slice to insert a station. Exponents of 2 give an ellipse. Larger values make the section squarer.</p>
+      <p>Choose Gaussian curvature under Shaded. Blue indicates a saddle, red a locally convex or concave surface. Hover over the skin to read K. Zebra stripes help reveal changes in tangent direction.</p>
+    </div>
+    <div class="simpleOnly">
+    <p>Drag a handle in either guide view to move it along X and change the radius. The opposite handle follows to keep the section circular.</p>
+    <p>Shift-drag to move the section center instead. Side view edits Z, top view edits Y. All distances are in meters.</p>
+    <p>Increase weight to pull the NURBS guides closer to a control point. The highlighted ring shows the resulting surface at that X position.</p>
+    </div>
+    <p>Use Shape → Cutting plane to insert a section at A or remove material from A to B. Drag the plane markers in either drawing. Choose parallel sections for a smooth join. Undo restores the previous length and layout.</p>
+    <p>In Structure, drag decks vertically and frames along X. Drag the grey bulkhead rim, then set the clearance from the skin to its circular frame. Choose Hemisphere, enter a shallower depth or set zero for a flat disk.</p>
+    <p>Active deck limits editing of side doors, seats, services and cargo to one deck. Drag doors in side view and cargo in top view. Drag colored seating blocks, toilets and galleys in top, side or 3D view. Double-click a block to edit it. Run to doors animates all decks. Reset returns everyone to their seats.</p>
+    <p>In Cockpit, drag the blue seat to move the pilot and eye together. Turn off Mirror to move the pilots separately. Adjust windshield coverage with the cyan limits and purple split.</p>
+    <p>Click the 3D skin to set the camera target and orbit center. Drag to orbit. The magenta circle toggles shape stations. Save and reopen the model and views from File.</p>
+    <p>In Aft cargo door, enable Cut skin. Drag the teal block, yellow margins, pink plane and hinge markers. STEP surfaces exports the ramp, door, cut skin or their assembly at the current angles. Cut assembly OBJ uses the preview triangles. CAD solid, STL and CFD retain the closed loft.</p>
+    <p>In Mesh, define the flow box, preview it with Fit domain, then generate the mesh. Use the volume menu to see the tetrahedral edges or slide a section through the cells.</p>
+    <p>Drag in 3D to orbit, right-drag to pan and scroll to zoom. Press F to fit or Esc to exit a maximized view.</p>
+    <p>Use Export to save a project, CAD solid or generated mesh.</p>
+  </dialog>
+  <dialog id="renameDialog">
+    <form id="renameForm">
+      <div class="dialoghead"><h2>Rename project</h2><button class="icon close" type="button" title="Close"><i data-lucide="x"></i></button></div>
+      <label class="input"><input id="newName" required maxlength="52" aria-label="Project name"></label>
+      <div class="dialogfoot"><button class="primary">Rename</button></div>
+    </form>
+  </dialog>
+  <dialog id="solidcraftDialog">
+    <div class="dialoghead"><h2>Export to Solidraft</h2><button class="icon close" title="Close"><i data-lucide="x"></i></button></div>
+    <p>Create a native SolidCraft file (.sc) with a single B-spline skin and separate flat end caps. This exports the uncut fuselage and requires SolidCraft on the machine running Julia.</p>
+    <label class="row" for="smoothKinks">Smooth sharp guide joins<input class="switch" type="checkbox" id="smoothKinks" checked></label>
+    <p>SolidCraft can flag sharp joins for repair. Smoothing adjusts the spline knots locally in the exported copy. Turn it off to preserve exact creases.</p>
+    <div class="dialogfoot"><button class="outline close">Cancel</button><button id="saveSolidcraft" class="primary">Export .sc</button></div>
+  </dialog>
+  <div id="error" role="alert" hidden><span></span><button class="icon" title="Dismiss"><i data-lucide="x"></i></button></div>
+</body>
+</html>

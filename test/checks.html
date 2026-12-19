@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fuselator · Browser checks</title>
+  <style>
+    @font-face { font-family:Inter; src:url("/inter.woff2") }
+    @font-face { font-family:Plex; src:url("/plex.woff2") }
+    body { margin:8vh auto; width:min(90vw,760px); background:#111419; color:#e9edf3; font:15px/1.6 Inter,sans-serif }
+    h1 { font-size:24px; font-weight:550; letter-spacing:-.03em }
+    a { color:#bcf669 }
+    #status { color:#ffcb86 }
+    #report { padding:18px; border:1px solid #32363d; border-radius:9px; white-space:pre-wrap; overflow-wrap:anywhere; background:#191c21; font:13px/1.7 Plex,monospace }
+  </style>
+</head>
+<body>
+  <a href="/">← Fuselator</a>
+  <h1>Browser and geometry checks</h1>
+  <p id="status" role="status">Running the editor checks and generating a test mesh with Julia…</p>
+  <pre id="report"></pre>
+  <script type="module">
+    const report=document.getElementById("report"),status=document.getElementById("status");
+    const log=console.log;
+    console.log=(...values)=>{
+      log(...values);
+      report.textContent+=values.map(v=>typeof v==="object"?JSON.stringify(v):String(v)).join(" ")+"\n";
+    };
+    try {
+      await import("./checks.js");
+      status.textContent="All checks passed.";
+      status.style.color="#bcf669";
+    } catch(error) {
+      status.textContent="A check failed.";
+      status.style.color="#ff8585";
+      report.textContent+=error.stack??String(error);
+      console.error(error);
+    } finally {console.log=log;}
+  </script>
+</body>
+</html>

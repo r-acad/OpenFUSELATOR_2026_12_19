@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Fuselator
+Comment=Start the local fuselage modeller and open it in your browser
+Icon=applications-engineering
+Terminal=true
+Exec=/bin/sh -c "exec /bin/sh \\"\\$(dirname \\"\\$1\\")/Fuselator_launch_Linux.sh\\"" sh %k
+Categories=Science;Engineering;

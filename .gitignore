@@ -1,0 +1,7 @@
+dist/
+*.log
+.scratch/
+/Fuselator.zip
+/exports/
+/references/
+/XCALibre.jl-main/

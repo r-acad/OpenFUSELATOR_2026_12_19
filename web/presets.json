@@ -1,0 +1,85 @@
+{
+  "transport": {
+    "crown": [
+      { "x": 0.0,  "y": -0.40, "tanL": 90, "tanR": 90, "curvL": -1.80, "curvR": -1.80, "locked": true },
+      { "x": 1.8,  "y":  0.55, "tanL": 18, "tanR": 30, "curvL": -0.15, "curvR": -0.05, "locked": false },
+      { "x": 6.8,  "y":  2.05, "tanL":  0, "tanR":  0, "curvL": -0.04, "curvR":  0.00, "locked": false },
+      { "x": 26.5, "y":  2.05, "tanL":  0, "tanR":  0, "curvL":  0.00, "curvR": -0.02, "locked": false },
+      { "x": 37.6, "y":  1.15, "tanL": -6, "tanR": -6, "curvL":  0.00, "curvR":  0.00, "locked": true }
+    ],
+    "keel": [
+      { "x": 0.0,  "y": -0.40, "tanL": -90, "tanR": -90, "curvL": 2.00, "curvR":  2.00, "locked": true },
+      { "x": 6.5,  "y": -1.95, "tanL":   0, "tanR":   0, "curvL": 0.04, "curvR":  0.00, "locked": false },
+      { "x": 23.0, "y": -1.95, "tanL":   0, "tanR":   0, "curvL": 0.00, "curvR":  0.03, "locked": false },
+      { "x": 37.6, "y":  0.80, "tanL":  12, "tanR":  12, "curvL":-0.01, "curvR": -0.01, "locked": true }
+    ],
+    "width": [
+      { "x": 0.0,  "y": 0.00, "tanL": 90, "tanR": 90, "curvL": -1.90, "curvR": -1.90, "locked": true },
+      { "x": 6.8,  "y": 1.98, "tanL":  0, "tanR":  0, "curvL": -0.04, "curvR":  0.00, "locked": false },
+      { "x": 25.5, "y": 1.98, "tanL":  0, "tanR":  0, "curvL":  0.00, "curvR": -0.02, "locked": false },
+      { "x": 37.6, "y": 0.16, "tanL": -9, "tanR": -9, "curvL":  0.00, "curvR":  0.00, "locked": true }
+    ],
+    "sections": [
+      { "x": 1.5,  "nWidth": 2.00, "nUpper": 2.00, "nLower": 2.00, "sym": true },
+      { "x": 7.5,  "nWidth": 2.15, "nUpper": 2.10, "nLower": 2.35, "sym": false },
+      { "x": 19.5, "nWidth": 2.35, "nUpper": 2.15, "nLower": 2.85, "sym": false },
+      { "x": 35.0, "nWidth": 1.90, "nUpper": 1.85, "nLower": 2.05, "sym": false }
+    ],
+    "params": { "nx": 80, "ntheta": 56, "stationX": 19.5 }
+  },
+  "bizjet": {
+    "crown": [
+      { "x": 0.0,  "y": -0.20, "tanL": 85, "tanR": 85, "curvL": -2.80, "curvR": -2.80, "locked": true },
+      { "x": 2.2,  "y":  0.35, "tanL": 11, "tanR": 24, "curvL": -0.08, "curvR": -0.05, "locked": false },
+      { "x": 5.8,  "y":  1.15, "tanL":  0, "tanR":  0, "curvL": -0.05, "curvR":  0.00, "locked": false },
+      { "x": 14.5, "y":  1.15, "tanL":  0, "tanR":  0, "curvL":  0.00, "curvR": -0.03, "locked": false },
+      { "x": 21.0, "y":  0.45, "tanL": -9, "tanR": -9, "curvL":  0.00, "curvR":  0.00, "locked": true }
+    ],
+    "keel": [
+      { "x": 0.0,  "y": -0.20, "tanL": -85, "tanR": -85, "curvL": 2.80, "curvR": 2.80, "locked": true },
+      { "x": 5.0,  "y": -1.05, "tanL":   0, "tanR":   0, "curvL": 0.05, "curvR": 0.00, "locked": false },
+      { "x": 14.0, "y": -1.05, "tanL":   0, "tanR":   0, "curvL": 0.00, "curvR": 0.04, "locked": false },
+      { "x": 21.0, "y":  0.30, "tanL":  13, "tanR":  13, "curvL": 0.00, "curvR": 0.00, "locked": true }
+    ],
+    "width": [
+      { "x": 0.0,  "y": 0.00, "tanL": 86, "tanR": 86, "curvL": -2.80, "curvR": -2.80, "locked": true },
+      { "x": 5.5,  "y": 1.12, "tanL":  0, "tanR":  0, "curvL": -0.05, "curvR":  0.00, "locked": false },
+      { "x": 14.5, "y": 1.12, "tanL":  0, "tanR":  0, "curvL":  0.00, "curvR": -0.04, "locked": false },
+      { "x": 21.0, "y": 0.08, "tanL":-11, "tanR":-11, "curvL":  0.00, "curvR":  0.00, "locked": true }
+    ],
+    "sections": [
+      { "x": 1.2,  "nWidth": 2.00, "nUpper": 2.00, "nLower": 2.00, "sym": true },
+      { "x": 10.0, "nWidth": 2.25, "nUpper": 2.05, "nLower": 2.50, "sym": false },
+      { "x": 19.5, "nWidth": 1.95, "nUpper": 1.95, "nLower": 1.95, "sym": true }
+    ],
+    "params": { "nx": 80, "ntheta": 56, "stationX": 10.0 }
+  },
+  "cargo": {
+    "crown": [
+      { "x": 0.0,  "y": -0.60, "tanL": 90, "tanR": 90, "curvL": -1.40, "curvR": -1.40, "locked": true },
+      { "x": 2.4,  "y":  0.90, "tanL": 22, "tanR": 34, "curvL": -0.10, "curvR": -0.06, "locked": false },
+      { "x": 7.5,  "y":  2.85, "tanL":  0, "tanR":  0, "curvL": -0.05, "curvR":  0.00, "locked": false },
+      { "x": 25.0, "y":  2.85, "tanL":  0, "tanR":  0, "curvL":  0.00, "curvR": -0.02, "locked": false },
+      { "x": 36.0, "y":  2.10, "tanL": -5, "tanR": -5, "curvL":  0.00, "curvR":  0.00, "locked": true }
+    ],
+    "keel": [
+      { "x": 0.0,  "y": -0.60, "tanL": -90, "tanR": -90, "curvL": 1.60, "curvR": 1.60, "locked": true },
+      { "x": 6.0,  "y": -2.40, "tanL":   0, "tanR":   0, "curvL": 0.05, "curvR": 0.00, "locked": false },
+      { "x": 21.0, "y": -2.40, "tanL":   0, "tanR":   0, "curvL": 0.00, "curvR": 0.05, "locked": false },
+      { "x": 36.0, "y":  1.65, "tanL":  16, "tanR":  16, "curvL": 0.00, "curvR": 0.00, "locked": true }
+    ],
+    "width": [
+      { "x": 0.0,  "y": 0.00, "tanL": 90, "tanR": 90, "curvL": -1.50, "curvR": -1.50, "locked": true },
+      { "x": 7.0,  "y": 2.75, "tanL":  0, "tanR":  0, "curvL": -0.04, "curvR":  0.00, "locked": false },
+      { "x": 24.5, "y": 2.75, "tanL":  0, "tanR":  0, "curvL":  0.00, "curvR": -0.03, "locked": false },
+      { "x": 36.0, "y": 0.35, "tanL":-12, "tanR":-12, "curvL":  0.00, "curvR":  0.00, "locked": true }
+    ],
+    "sections": [
+      { "x": 1.5,  "nWidth": 2.05, "nUpper": 2.05, "nLower": 2.05, "sym": true },
+      { "x": 8.0,  "nWidth": 2.70, "nUpper": 2.25, "nLower": 3.90, "sym": false },
+      { "x": 20.0, "nWidth": 2.95, "nUpper": 2.30, "nLower": 4.40, "sym": false },
+      { "x": 33.5, "nWidth": 2.20, "nUpper": 2.00, "nLower": 2.80, "sym": false }
+    ],
+    "params": { "nx": 84, "ntheta": 56, "stationX": 20.0 }
+  }
+}
