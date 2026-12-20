@@ -1,7 +1,9 @@
 import {alignPoints,clamp,fine,canX,canY,type Motion} from "./model";
 import PRESETS from "./presets.json";
 
-export type Profiles = Omit<typeof PRESETS.transport,Key|"sections"> & Record<Key,Anchor[]> & {sections:Station[];noseBlendLength?:number;autoWidth?:boolean;baseHeight?:number;baseWidth?:number};
+export type Tailstrike={enabled:boolean;x:number;y:number;z:number;pitch:number;bank:number;bankPitch:number};
+export type PayloadSphere={x:number;y:number;z:number;r:number;symmetric?:boolean};
+export type Profiles = Omit<typeof PRESETS.transport,Key|"sections"> & Record<Key,Anchor[]> & {sections:Station[];payloadSpheres?:PayloadSphere[];tailstrike?:Tailstrike;noseBlendLength?:number;autoWidth?:boolean;baseHeight?:number;baseWidth?:number};
 export type Key = "crown"|"keel"|"width"|"maxWidth";
 export type Adapt="both"|"left"|"right";
 export type Anchor = (typeof PRESETS.transport)["crown"][number] & {motion?:Motion;continuity?:number;adapt?:Adapt;radiusFixed?:boolean;piece?:{shape:string;poles:Point[]}};

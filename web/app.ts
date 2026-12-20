@@ -1,4 +1,6 @@
 import "./style.css";
+import {cfdPanel} from "./cfd";
+import {defaultWings,readWings,wingPanel,type Wings} from "./wings";
 import {drawingSheet} from "./technical";
 import {dockDrawings,drawingState,restoreDrawings} from "./drawing";
 import {alignPoints,canX,canY,canMoveCenter,canDeleteControl,fine,linked,removePoint,validMotion} from "./model";
@@ -10,7 +12,7 @@ import {
   FileJson, Folder, FolderOpen, Grid3x3, Layers2, Maximize, Minimize, Minus, Network,
   Pencil, Plus, Redo2, RotateCcw, Save, Scan, SlidersHorizontal, Trash2, Undo2, Volume2, VolumeX, X,
 } from "./vendor/icons.js";
-import {byId,clamp,initial,limits,pointName,request,round,type Control,type Design,type MeshResult,type Surface} from "./model";
+import {byId,clamp,initial,limits,pointName,request,round,type Control,type Design,type MeshResult,type MeshBudget,type Surface} from "./model";
 import {crossSection,editor} from "./editor";
 import {viewer} from "./viewer";
 import {readReference,type Reference} from "./reference";
@@ -18,6 +20,10 @@ import {referencePanel} from "./external";
 import type {Dragger} from "./draggers";
 import {activeGreen,halfChord} from "./airframe";
 import {designer} from "./designer";
+import {spherePanel,readSpheres,sphereIndex,sphereVisible} from "./payload";
+import {readTailstrike,tailPanel,visibleTail} from "./tailstrike";
+import {stationSnap} from "./stationSnap";
+import {optimizationPanel} from "./optimize";
 import {emptyLayout,readLayout,type Layout} from "./airframe";
 import {layoutEditor} from "./layout";
 import {emptyCabin,readCabin,type Cabin} from "./cabin";
@@ -36,11 +42,12 @@ const button=(id:string)=>byId<HTMLButtonElement>(id);
 const dialog=(id:string)=>byId<HTMLDialogElement>(id);
 const text=(id:string,value:string)=>byId(id).textContent=value;
 const number=(n:number)=>n.toLocaleString("en-US");
-const state:ProfileState & {design:Design;index:number;name:string;ground:number;activeDeck:number;layout:Layout;cabin:Cabin;outfit:Outfit;mesh:Settings}={
+const state:ProfileState & {design:Design;index:number;name:string;ground:number;activeDeck:number;layout:Layout;cabin:Cabin;outfit:Outfit;mesh:Settings;wings:Wings}={
+  wings:defaultWings(),
   ground:-3.5,activeDeck:0,layout:emptyLayout(),cabin:emptyCabin(),outfit:emptyOutfit(),mesh:defaults(),
   design:initial(),index:4,name:"Single-aisle",profile:preset("transport"),key:"crown",anchor:1,station:2
 };
-const payload=()=>state.profile??state.design;
+const payload=()=>({...(state.profile??state.design),wings:state.wings});
 const selected=()=>state.design.points[state.index];
 const keys = ["x","y","z","w","r"] as const;
 type Snapshot={json:string;ref:Reference[];refIndex:number};
@@ -49,7 +56,10 @@ let pending:Snapshot|undefined, version=0, timer=0, running=false, valid=false, 
 let latestSurface:Surface|undefined;
 let result:MeshResult|undefined;
 let panel="shape",meshRevision=0;
+let budgetTimer=0,budgetRevision=0;
 let openExample=new URLSearchParams(location.search).get("demo");
+const cfd=cfdPanel({error,download,name:()=>state.name,generate:generateMesh,solver:()=>state.mesh.solver,
+  enabled:()=>state.mesh.domain==="external"&&state.mesh.packCase,caseId:()=>result?.caseId});
 function error(message:string) {
   byId("error").querySelector("span")!.textContent=message;
   byId("error").hidden=!message;
@@ -74,6 +84,7 @@ function updateButtons() {
   button("stl").disabled=!valid || activeJob;
   button("generate").disabled=!valid || activeJob;
   button("buildMesh").disabled=!valid || activeJob;
+  cfd.refresh();
   button("msh").disabled=!result;
   button("xcExport").disabled=!result?.casefile;
   document.querySelector<HTMLButtonElement>('[data-mode="Mesh"]')!.disabled=!result;
@@ -119,24 +130,37 @@ const lengthTool=lengthEditor(state,{active:()=>panel==="shape",body:interior.bo
     restoreDrawings();view?.fitBody();
   }});
 const drawStructure:DrawStructure=(...args)=>{interior.draw(...args);cabin.draw(...args);interior.overlay(...args);lengthTool.draw(...args);};
+function moveGround(z:number){
+  state.ground=round(clamp(z,-100,30));cabin.refresh();redraw();
+}
 input("groundZ").onchange=()=>{
   const z=input("groundZ").valueAsNumber;
-  if(Number.isFinite(z)) {begin();state.ground=round(clamp(z,-100,30));end();}
-  cabin.refresh();redraw();
+  if(Number.isFinite(z)) {begin();moveGround(z);end();}else cabin.refresh();
 };
 const side=editor("side",state,select,begin,change,end,drawStructure,error,interior);
 const topView=editor("top",state,select,begin,change,end,drawStructure,error,interior);
-const advanced=designer(state,{begin,end,edit,change,error,drawStructure,
+function editConstraint(fn:()=>void){begin();fn();end();render();}
+const sphereTools=spherePanel(state,editConstraint,redraw);
+const tailTools=tailPanel(state,editConstraint,redraw);
+const advanced=designer(state,{begin,end,edit,change,error,drawStructure,payload:sphereTools,
   select:x=>{interior.inspect(x);view?.select(x);},overlay:ev=>view?.profiles(state.profile,ev)});
+const snapStation=stationSnap(state,x=>state.profile?advanced.inspect(x,true):interior.moveSlice(x,true));
 view?.tools.bind({begin,end,list:()=>{
-  if(panel==="external") return reference.draggers();
   const list:Dragger[]=[],body=interior.body();
+  if(panel==="external"){
+    list.push(...reference.draggers());
+    const z=state.ground;
+    if(body&&input("showGround").checked)list.push({name:"Move ground vertically",label:"↕ GND",color:"#ffd36e",
+      axis:2,point:[body.a+.28*(body.b-body.a),0,z],offset:[-10,20],move:dz=>moveGround(z+dz)});
+    return list;
+  }
   if(!body) return list;
+  if(panel==="payload")list.push(...tailTools.handles());
   list.push(...lengthTool.draggers());
   const x=state.profile?.params.stationX??interior.inspection();
   if(x!=null) {
     const s=body.at(x);
-    list.push({name:"Move inspection slice along X",label:"↔ X",color:"#ffd36e",axis:0,
+    list.push({name:"Move inspection slice along X · Double-click to snap",activate:snapStation,label:"↔ X",color:"#ffd36e",axis:0,
       point:[x,s.y,(s.mid??s.z)+s.h],offset:[0,-22],previewOnly:true,move:dx=>state.profile?advanced.inspect(x+dx):interior.moveSlice(x+dx)});
   }
   if(input("showInterior").checked&&(panel==="structure"||input("translucent").checked)) {
@@ -173,7 +197,14 @@ view?.tools.bind({begin,end,list:()=>{
   return list;
 }});
 createIcons({icons});
+function showPayload(){
+  const p=state.profile,t=visibleTail(p);
+  view?.payload(sphereVisible()?p?.payloadSpheres:[],sphereIndex());
+  if(t&&p){const [a,b]=domain(p);view?.tailPlanes(t,a,b,Math.max(...p.width.map(q=>q.y)));}
+  else view?.tailPlanes();
+}
 function redraw() {
+  showPayload();
   view?.tools.invalidate();
   if(state.profile) advanced.redraw();
   else {side();topView();crossSection(selected().r);view?.select(interior.inspection()??selected().x);}
@@ -182,14 +213,23 @@ new ResizeObserver(()=>crossSection(selected().r)).observe(byId("circle"));
 document.fonts.ready.then(redraw);
 window.addEventListener("pagehide",dockDrawings);
 
+const updateWings=wingPanel(state,fn=>{
+  begin();fn();clearMesh();end();updateWings();view?.wings(state.wings);meshOptions();redraw();
+});
+button("wingMesh").onclick=()=>showPanel("mesh");
+const optimization=optimizationPanel(state,edit,download,redraw);
 function render() {
+  sphereTools.refresh();tailTools.refresh();
+  if(panel==="optimize") optimization.refresh();
+  showPayload();
+  updateWings();view?.wings(state.wings);
   const isAdvanced=!!state.profile;
   const switching=document.body.classList.contains("advanced")!==isAdvanced;
   if(switching) {
     dockDrawings();
     document.querySelector<HTMLButtonElement>(".view.max .expand")?.click();
     document.body.classList.toggle("advanced",isAdvanced);
-    if(!isAdvanced) view?.profiles(null);
+    if(!isAdvanced)advanced.resetSection();
   }
   text("name",state.name);
   interior.refresh();
@@ -202,6 +242,7 @@ function render() {
     updateButtons();return;
   }
   const {design,index}=state;
+  view?.profiles(null,undefined,design);
   const p=selected(), points=design.points;
   text("point",pointName(index)); text("name",state.name);
   for(const key of keys) {
@@ -244,7 +285,7 @@ function edit(fn:()=>void) { begin(); fn(); end(); change(); }
 // Moving an inspection plane or an interior part leaves the external mesh valid.
 function geometryKey() {
   const p=state.profile;
-  return JSON.stringify(p?{...p,params:{...p.params,stationX:0}}:state.design);
+  return JSON.stringify([state.wings,p?{...p,payloadSpheres:undefined,tailstrike:undefined,params:{...p.params,stationX:0}}:state.design]);
 }
 function restore(from:Snapshot[],to:Snapshot[]) {
   if(!from.length || pending) return;
@@ -378,7 +419,7 @@ function closeMenus() {
   document.querySelectorAll<HTMLElement>(".menu").forEach(m=>m.hidden=true);
 }
 document.addEventListener("click",event=>{
-  if((event.target as Element).closest("#layers")) return;
+  if((event.target as Element).closest("#layers,.projection")) return;
   const trigger=(event.target as Element).closest<HTMLElement>("[data-menu]");
   const menu=trigger && byId(trigger.dataset.menu!);
   const open=menu?.hidden; closeMenus();
@@ -417,6 +458,7 @@ function loadPreset(id:"transport"|"bizjet"|"cargo"|"circular") {
   const name={transport:"Single-aisle",bizjet:"Business jet",cargo:"Tactical cargo",circular:"Fuselage 01"}[id];
   interior.reset();cabin.reset();
   edit(()=>Object.assign(state,{design:initial(),index:4,name,profile,key:"crown",anchor:1,station:id==="bizjet"?1:2,
+    wings:profile?defaultWings(...domain(profile)):defaultWings(0,12),
     ground:profile?-3.5:-2.5,activeDeck:0,layout:emptyLayout(),cabin:emptyCabin(),outfit:emptyOutfit(),mesh:defaults(profile ? .42 : .24)}));
   showPanel("shape");input("translucent").checked=false;input("translucent").dispatchEvent(new Event("input"));
   lengthTool.restore();restoreDrawings();button("fit").click();
@@ -445,12 +487,13 @@ button("save").onclick=()=>{
   const data=JSON.stringify(project(),null,2);
   return saveStudy(state.name,data,()=>download("json",data),error);
 };
-const switches=["refOnly","bulkTranslucent","linerInsetShow","cabRoof","showInterior","showCabin","translucent","isoLines","stations3d",
+const switches=["wingContours","sphereSnap","showTail","pointLabels","lightBackground","sphereVisible","sectionSymmetry","refOnly","bulkTranslucent","linerInsetShow","cabRoof","showInterior","showCabin","translucent","isoLines","stations3d",
   "guides3d","polygon","equalAxes","comb2d","comb3d","combLog","cut","aftPayload","aftGuides","outlineBox"];
 const sliders=["opacity","combDensity","combScale","kScale","cabVolume"];
 function studioState() {
   const {activeDeck,key,anchor,station,index}=state;
   return {version:1,activeDeck,key,anchor,station,index,panel,refIndex:reference.active(),cutting:lengthTool.snapshot(),slides:cabin.slides(),inspection:interior.inspection(),camera:view?.snapshot(),drawings:drawingState(),
+    optimization:optimization.snapshot(),
     services:document.querySelector('[data-cabin="services"]')?.classList.contains("selected"),
     options:Object.fromEntries([...switches.map(id=>[id,input(id).checked]),...sliders.map(id=>[id,input(id).valueAsNumber])])};
 }
@@ -468,8 +511,9 @@ button("saveStudio").onclick=()=>{
 };
 function restoreStudio(s?:ReturnType<typeof studioState>) {
   pendingCamera=s?.camera;lengthTool.restore(s?.cutting);
+  optimization.restore(s?.optimization);
   if(!s) {restoreDrawings();return;}
-  const next=["shape","structure","cabin","cargo","cockpit","aft","mesh","external"].includes(s.panel)?s.panel:"shape";
+  const next=["shape","structure","cabin","cargo","cockpit","aft","wings","mesh","optimize","external","sections","payload"].includes(s.panel)?s.panel:"shape";
   showPanel(next);
   cabin.setSlides(!!s.slides);
   if(!state.profile&&next==="structure"&&s.inspection!=null&&Number.isFinite(s.inspection)) interior.moveSlice(s.inspection);
@@ -483,7 +527,7 @@ function restoreStudio(s?:ReturnType<typeof studioState>) {
     input(id).checked=v;
     if(id==="linerInsetShow") input(id).dispatchEvent(new Event("change"));
   }
-  for(const id of ["translucent","stations3d"]) input(id).dispatchEvent(new Event("input"));
+  for(const id of ["pointLabels","lightBackground","showTail","translucent","stations3d"]) input(id).dispatchEvent(new Event("input"));
   for(const id of ["isoLines","showCabin","showInterior"]) input(id).dispatchEvent(new Event("change"));
   reference.refresh();advanced.display();meshOptions();restoreDrawings(s.drawings);
 }
@@ -512,9 +556,11 @@ async function loadFile(file:File) {
     const studio=raw.studio;
     if(studio!=null&&studio.version!==1) throw new Error();
     const layout=readLayout(raw.layout),mesh=meshSettings(raw.mesh);
+    const wings=readWings(raw.wings,raw.crown?.[0]?.x??0,raw.crown?.at(-1)?.x??raw.points?.at(-1)?.x);
     const contents=readCabin(raw.cabin,layout.floors),outfit=readOutfit(raw.outfit,layout);
     const choice=(v:number,n:number,fallback=0)=>Number.isInteger(v)&&v>=0&&v<n?v:fallback;
     const loaded=()=>{
+      state.wings=wings;
       openExample=null;interior.reset();cabin.reset();
       reference.apply(refs,choice(studio?.refIndex,refs.length));
       Object.assign(state,{layout,mesh,cabin:contents,outfit,ground:Number.isFinite(raw.ground)?clamp(raw.ground,-100,30):-3.5,activeDeck:choice(studio?.activeDeck,layout.floors.length)});
@@ -527,6 +573,8 @@ async function loadFile(file:File) {
     if(raw.crown) {
       const {crown,keel,width,sections,params,maxWidth}=raw;
       const profile:Profiles={crown,keel,width,sections,params,maxWidth,autoWidth:!maxWidth||raw.autoWidth===true};
+      profile.tailstrike=readTailstrike(raw.tailstrike??raw.optimization?.tailstrike);
+      profile.payloadSpheres=readSpheres(raw.payloadSpheres??raw.optimization?.spheres);
       if(!Number.isFinite(params.stationX)) throw new Error();
       // Apply the same link rules as the Julia importer, including files
       // edited outside the app with inconsistent values on the two sides.
@@ -557,6 +605,7 @@ async function loadFile(file:File) {
           station:choice(studio?.station,sections.length)});
       });
       restoreStudio(studio);
+      if(!studio&&raw.optimization)optimization.loadCase(raw.optimization);
       return;
     }
     const design:Design={degree:raw.degree,sections:raw.sections,
@@ -609,21 +658,34 @@ function effectiveBox() {
 function previewBox(fit=false) {
   const [a,b]=extents();
   const enabled=panel==="mesh"&&state.mesh.domain==="external"&&input("outlineBox").checked;
-  view?.domain(enabled?(result?.bounds??boxBounds(a,b,effectiveBox())):undefined,fit);
+  view?.domain(enabled?(result?.bounds??boxBounds(a,b,effectiveBox(),state.mesh.symmetry)):undefined,fit);
 }
 function showPanel(next:string) {
+  const refreshWings=panel==="wings"||next==="wings";
   const wasExternal=panel==="external";
   panel=next;
   byId("externalPanel").hidden=next!=="external";
+  byId("wingsPanel").hidden=next!=="wings";
   if(wasExternal||next==="external") reference.refresh();
   view?.tools.invalidate();
   lengthTool.refresh();
   document.querySelectorAll<HTMLButtonElement>("[data-panel]").forEach(b=>b.classList.toggle("selected",b.dataset.panel===next));
-  byId("profilePanel").hidden=byId("simplePanel").hidden=next!=="shape";
-  byId("groundGroup").hidden=next!=="shape";
+  const payloadTab=next==="payload",sectionTab=next==="sections";
+  byId("profilePanel").hidden=next!=="shape"&&!sectionTab&&!payloadTab;
+  byId("profilePanel").classList.toggle("payloadMode",payloadTab);
+  byId("simplePanel").hidden=byId("geometryGroup").hidden=byId("guideControls").hidden=next!=="shape";
+  byId("stationControls").hidden=byId("sectionsNotice").hidden=!sectionTab;
+  byId("sectionPayload").hidden=byId("snapSlice").hidden=!sectionTab&&!payloadTab;
+  byId("sectionEdit").hidden=payloadTab;
+  byId("sectionTab").hidden=sectionTab||payloadTab;
+  byId("payloadGroup").hidden=byId("tailGroup").hidden=!payloadTab;
+  if(payloadTab||sectionTab){sphereTools.refresh();tailTools.refresh();}
+  if(next==="sections"&&state.profile)advanced.inspect(state.profile.sections[state.station].x);
   byId("structurePanel").hidden=next!=="structure";
   byId("cabinPanel").hidden=!["cabin","cargo","cockpit","aft"].includes(next);
   byId("meshForm").hidden=next!=="mesh";
+  byId("optPanel").hidden=next!=="optimize";
+  if(next==="optimize") optimization.refresh();
   const inspector=document.querySelector("aside")!;
   inspector.scrollTop=0;
   if(inspector.getBoundingClientRect().top<0) inspector.scrollIntoView({block:"start"});
@@ -632,43 +694,140 @@ function showPanel(next:string) {
   meshOptions();
   if(next==="mesh"&&result) showFlow();
   else view?.shape();
+  if(refreshWings||state.profile) redraw();
 }
 document.querySelectorAll<HTMLButtonElement>("[data-panel]").forEach(b=>b.onclick=()=>showPanel(b.dataset.panel!));
+button("sectionTab").onclick=()=>showPanel("sections");
+button("sectionEdit").onclick=()=>showPanel("payload");
+input("wingContours").oninput=redraw;
+input("pointLabels").oninput=()=>{
+  input("optLabels").checked=input("pointLabels").checked;redraw();view?.labels();
+};
+input("lightBackground").oninput=()=>{
+  const light=input("lightBackground").checked;
+  document.body.classList.toggle("lightViews",light);
+  redraw();
+};
+input("showGround").onchange=()=>{view?.showGround(input("showGround").checked);redraw();};
+input("externalGround").onchange=()=>{
+  input("showGround").checked=input("externalGround").checked;
+  input("showGround").dispatchEvent(new Event("change"));
+};
+function meshRequest() {
+  const {domain,wake,packCase,xcalibre,symmetry,solver}=state.mesh;
+  return {size:input("size").valueAsNumber,domain,box:effectiveBox(),wake:domain==="external"&&wake,
+    symmetry:domain==="external"&&symmetry,
+    ...(domain!=="external"?{}:packCase?{flow:xcalibre,solver}:{alpha:xcalibre.alpha,beta:xcalibre.beta})};
+}
+function displayBudget(plan:MeshBudget,actual=false) {
+  const gib=(bytes:number|null)=>bytes==null?"—":(bytes/1024**3).toLocaleString("en-US",{maximumFractionDigits:2})+" GiB";
+  const n=state.mesh.domain==="external"?plan.cells:plan.triangles;
+  const description=n==null?"":(actual?"":"≈ ")+number(n)+(state.mesh.domain==="external"?" cells":" triangles");
+  text("meshBudget",[
+    description,
+    "RAM  "+gib(plan.bytes)+" / "+gib(plan.ram),
+    "Temp "+gib(plan.diskBytes)+" / "+gib(plan.scratch),
+    "Threads · "+(plan.parallel?"HXT":"Gmsh")+" "+plan.workers+(plan.solverThreads?" · CFD "+plan.solverThreads:"")
+  ].filter(Boolean).join("\n"));
+  byId("meshBudget").title=gib(plan.available)+" currently available of "+gib(plan.total)+". Each ratio shows estimated use against the current budget.";
+  byId("meshWarning").hidden=!plan.warning;text("meshWarning",plan.warning);
+  const suggested=plan.suggested;
+  const finest=plan.finest;
+  button("maxResolution").hidden=!finest;
+  if(finest) {
+    text("maxResolution","Use finest estimated size · "+finest+" m");
+    button("maxResolution").onclick=()=>updateSettings(()=>state.mesh.size=finest);
+  }
+  button("suggestSize").hidden=!suggested;
+  if(suggested) {
+    text("suggestSize","Use suggested size · "+suggested+" m");
+    button("suggestSize").onclick=()=>updateSettings(()=>state.mesh.size=suggested);
+  }
+}
+function checkCapacity(refresh=false) {
+  const id=++budgetRevision,el=input("size");
+  clearTimeout(budgetTimer);
+  if(panel!=="mesh"||!valid) return;
+  el.setCustomValidity(el.valueAsNumber>0?"":"Enter a positive element size in metres.");
+  byId("meshWarning").hidden=button("suggestSize").hidden=button("maxResolution").hidden=true;
+  if(!el.validity.valid) {text("meshBudget","Enter a positive size in metres.");return;}
+  if(!refresh&&result?.resources&&el.valueAsNumber===state.mesh.size) {
+    displayBudget(result.resources,true);return;
+  }
+  text("meshBudget","Checking available resources…");
+  budgetTimer=window.setTimeout(async()=>{
+    if(activeJob||id!==budgetRevision) return;
+    try {
+      const plan=await request<MeshBudget>("mesh-plan",payload(),meshRequest());
+      if(id===budgetRevision) displayBudget(plan);
+    } catch(e) {if(id===budgetRevision) text("meshBudget",(e as Error).message);}
+  },refresh?0:300);
+}
+button("checkCapacity").onclick=()=>checkCapacity(true);
+function symmetryOptions(beta:number) {
+  const toggle=input("symmetry");
+  const reason=beta!==0?"XZ symmetry is disabled. Set sideslip to 0° to use a half model.":
+    !state.profile&&state.design.points.some(p=>p.y!==0)?"XZ symmetry is disabled. Centre the guide at Y = 0 to use a half model.":"";
+  toggle.disabled=!!reason||state.mesh.domain!=="external";
+  toggle.checked=!toggle.disabled&&state.mesh.symmetry;
+  text("symmetryWarning",reason);
+  byId("symmetryWarning").hidden=!reason;
+  byId("symmetryInfo").hidden=!!reason;
+  return !!reason;
+}
 function meshOptions() {
   const [a,b]=extents(),l=b-a,m=state.mesh;
-  const min=Math.max(.06,Math.ceil(l/2)/100);
   input("domain").value=m.domain;
-  input("size").max=String(Math.max(2,l/10));input("size").min=String(min);
-  input("size").value=String(clamp(m.size,min,Math.max(2,l/10)));
+  input("size").value=String(m.size);
+  input("size").setCustomValidity("");
   const external=m.domain==="external";
-  text("domainInfo",external?"Air tetrahedra with body, inlet, outlet and farfield boundaries. No boundary layers.":"Closed wall triangles including end caps. Exported as the body group.");
+  text("domainInfo",external?"Air tetrahedra with inlet and outlet faces set by flow direction. No boundary layers.":"Closed wall triangles including end caps. Exported as the body group.");
   byId("boxSettings").hidden=!external;
+  byId("flowDirection").hidden=!external;
   byId("xcGroup").hidden=!external;
+  const su2=m.solver==="SU2";
+  input("cfdSolver").value=m.solver;
+  text("caseExportLabel",m.solver+" case");
+  text("caseLabel",m.solver+" case");
+  text("caseDownloadLabel",su2?"SU2 · Mesh + CFG + Julia (.zip)":"XCALibre · UNV + Julia (.zip)");
   input("refineWake").checked=m.wake;
   input("packCase").checked=m.packCase;
   byId("xcOptions").hidden=!m.packCase;
+  const flow=m.xcalibre,gas=flow.compressible;
+  if(symmetryOptions(flow.beta)) m.symmetry=false;
+  input("xcGas").checked=gas;
+  byId("xcStatic").hidden=!gas;byId("xcLowSpeed").hidden=gas;
+  text("xcModel",su2?"Steady "+(gas?"compressible":"incompressible")+" RANS · SST · Adiabatic wall":
+    gas?"Experimental · Steady compressible k–ω":"Steady k–ω · Incompressible");
   for(const key of flowKeys) {
     const el=input("xc-"+key);
-    el.disabled=!external||!m.packCase;
+    el.disabled=!external||(!m.packCase&&!el.closest("#flowDirection"))||el.closest("#xcStatic,#xcLowSpeed")?.hasAttribute("hidden")===true;
+    el.setCustomValidity("");
     el.value=String(m.xcalibre[key]);
   }
-  text("xcRe","Re based on length · "+(l*m.xcalibre.speed/m.xcalibre.nu).toExponential(3));
+  const speed=gas?flow.mach*Math.sqrt(1.4*287.05*flow.temperature):flow.speed;
+  text("xcRe",(gas?speed.toFixed(2)+" m/s · "+(flow.pressure/(287.05*flow.temperature)).toFixed(4)+" kg/m³ · ":"")+"Re based on length · "+(l*speed/flow.nu).toExponential(3));
   const q=result?.quality;
   byId("xcResult").hidden=!result?.casefile;
   if(q) text("xcQuality","Min SICN "+q.min_sicn.toFixed(3)+" · "+number(round(q.volume))+" m³\n"+
-    "Body "+number(q.patches.body)+" · Farfield "+number(q.patches.farfield)+"\n"+
+    "Body "+number(q.patches.body)+(q.patches.farfield?" · Farfield "+number(q.patches.farfield):"")+"\n"+
+    (q.patches.symmetry?"XZ symmetry "+number(q.patches.symmetry)+"\n":"")+
     "Inlet "+number(q.patches.inlet)+" · Outlet "+number(q.patches.outlet));
   const box=effectiveBox();
   for(const key of dimensions) {
     input(key).value=String(box[key]);input(key).disabled=!external;
     input(key).max=String(Math.max(1,l)*(key==="width"||key==="height"?200:100));
   }
-  text("boxSize",[l+box.upstream+box.downstream,box.width,box.height].map(v=>v.toFixed(2)).join(" × ")+" m");
+  text("boxSize",(m.symmetry?"Half · ":"")+[l+box.upstream+box.downstream,box.width/(m.symmetry?2:1),box.height].map(v=>v.toFixed(2)).join(" × ")+" m");
   text("meshInfo",result?number(result.nodes)+" nodes · "+number(result.triangles)+" wall triangles"+
     (result.cells?" · "+number(result.cells)+" tetrahedra":""):"");
   byId("meshInfo").hidden=byId("meshLayers").hidden=button("download").hidden=!result;
   byId("fluidLayers").hidden=!result?.cells;
+  byId("farfieldKey").hidden=!result?.farfield;
+  byId("symmetryKey").hidden=!result?.symmetry;
   text("buildMesh",result?"Regenerate mesh":"Generate mesh");
+  cfd.refresh();
+  checkCapacity();
   previewBox();
 }
 function updateSettings(fn:()=>void) {
@@ -677,13 +836,30 @@ function updateSettings(fn:()=>void) {
 }
 input("domain").onchange=()=>updateSettings(()=>state.mesh.domain=input("domain").value==="surface"?"surface":"external");
 input("refineWake").onchange=()=>updateSettings(()=>state.mesh.wake=input("refineWake").checked);
+input("symmetry").onchange=()=>updateSettings(()=>state.mesh.symmetry=input("symmetry").checked);
 input("packCase").onchange=()=>updateSettings(()=>state.mesh.packCase=input("packCase").checked);
-for(const key of flowKeys) input("xc-"+key).onchange=()=>{
+input("cfdSolver").onchange=()=>updateSettings(()=>state.mesh.solver=input("cfdSolver").value==="SU2"?"SU2":"XCALibre");
+input("xcGas").onchange=()=>updateSettings(()=>state.mesh.xcalibre.compressible=input("xcGas").checked);
+for(const key of flowKeys) {
   const el=input("xc-"+key);
-  if(el.checkValidity()) updateSettings(()=>state.mesh.xcalibre[key]=el.valueAsNumber);
-};
+  function validate() {
+    if(key==="alpha"||key==="beta")
+      el.setCustomValidity(Math.abs(el.valueAsNumber)>=90?"Enter an angle strictly between −90° and 90°.":"");
+    if(key==="beta") symmetryOptions(el.valueAsNumber);
+  }
+  el.oninput=validate;
+  el.onchange=()=>{
+    validate();
+    if(el.checkValidity()) updateSettings(()=>{
+      state.mesh.xcalibre[key]=el.valueAsNumber;
+      if(key==="beta"&&el.valueAsNumber!==0) state.mesh.symmetry=false;
+    });
+  };
+}
+input("size").oninput=()=>checkCapacity();
 input("size").onchange=()=>{
-  const el=input("size");if(el.checkValidity()) updateSettings(()=>state.mesh.size=el.valueAsNumber);
+  const el=input("size");checkCapacity();
+  if(el.checkValidity()) updateSettings(()=>state.mesh.size=el.valueAsNumber);
 };
 for(const key of dimensions) input(key).onchange=()=>{
   const el=input(key);
@@ -696,7 +872,7 @@ button("fitBody").onclick=()=>view?.fitBody();
 button("generate").onclick=byId("meshStats").onclick=()=>showPanel("mesh");
 button("msh").onclick=button("download").onclick=()=>{if(result) download("msh",result.file);};
 button("xcExport").onclick=button("xcDownload").onclick=()=>{
-  if(result?.casefile) download("zip",result.casefile,state.name+"-XCALibre");
+  if(result?.casefile) download("zip",result.casefile,state.name+"-"+state.mesh.solver);
 };
 
 function showFlow(reset=false) {
@@ -724,20 +900,19 @@ input("outerMesh").onchange=()=>{
 let frame=0;
 input("plane").oninput=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>showFlow());};
 input("planeX").onchange=()=>{input("plane").value=input("planeX").value;showFlow();};
-byId("meshForm").onsubmit=async e=>{
-  e.preventDefault();
+byId("meshForm").onsubmit=e=>{e.preventDefault();void generateMesh();};
+async function generateMesh() {
   if(!valid||activeJob) return;
   const id=meshRevision;
-  const {domain,wake,packCase,xcalibre}=state.mesh;
-  const pack=domain==="external"&&packCase;
-  activeJob=true; updateButtons(); busy(pack?"Generating and checking the XCALibre volume mesh…":"Meshing in Gmsh…");
+  const pack=state.mesh.domain==="external"&&state.mesh.packCase;
+  activeJob=true; updateButtons(); busy(pack?"Generating and checking the "+state.mesh.solver+" volume mesh…":"Meshing in Gmsh…");
   try {
-    const data=await request<MeshResult>("mesh",payload(),{
-      size:input("size").valueAsNumber,domain,box:effectiveBox(),wake:domain==="external"&&wake,
-      ...(pack?{xcalibre}:{})
-    });
+    const data=await request<MeshResult>("mesh",payload(),meshRequest());
     if(id!==meshRevision) return;
-    if(pack&&!data.casefile) throw Error("Restart Fuselator with the updated Julia server for XCALibre export.");
+    const {domain,symmetry,xcalibre:{alpha,beta}}=state.mesh;
+    if(domain==="external"&&(!!data.symmetry!==symmetry||data.alpha!==alpha||data.beta!==beta))
+      throw Error("The server returned a different flow configuration. Relaunch Fuselator and use the newly opened tab.");
+    if(pack&&(!data.casefile||!data.caseId||data.solver!==state.mesh.solver)) throw Error("Restart Fuselator with the updated Julia server to run CFD.");
     result=data;
     text("meshStats",data.cells?number(data.cells)+" tetrahedra":number(data.triangles)+" triangles");
     input("cells").value="off";input("outerMesh").checked=false;input("wall").checked=true;
@@ -747,7 +922,7 @@ byId("meshForm").onsubmit=async e=>{
       showFlow();
       byId(pack?"meshActions":"meshLayers").scrollIntoView({block:"nearest"});
     } else view?.shape();
-  } catch(e) {if(id===meshRevision) error((e as Error).message);}
+  } catch(e) {if(id===meshRevision) {error((e as Error).message);checkCapacity();}}
   finally {activeJob=false; updateButtons(); busy();}
 };
 render();

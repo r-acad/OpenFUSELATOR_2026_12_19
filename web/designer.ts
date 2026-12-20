@@ -1,7 +1,9 @@
 import {byId,canX,canY,clamp,fine,round,pointName,linked,removePoint} from "./model";
 import {canDeleteAnchor,continuity,follows,endMotion,moveEnd,setNose} from "./profiles";
 import {constraintDialog} from "./drawing";
-import {drawArea,drawSection,profileEditor,type AreaRow} from "./profileEditor";
+import {sectionGraph} from "./crossSections";
+import type {spherePanel} from "./payload";
+import {drawArea,profileEditor,type AreaRow} from "./profileEditor";
 import type {DrawStructure} from "./layout";
 import {colors,domain,evaluator,exponents,type Key,type ProfileState,type Evaluation} from "./profiles";
 
@@ -21,12 +23,14 @@ function options(id:string,names:string[],selected:number) {
   el.selectedIndex=selected;
 }
 type Hooks={
+  payload:ReturnType<typeof spherePanel>;
   drawStructure:DrawStructure;
   begin:()=>void; end:()=>void; edit:(fn:()=>void)=>void; change:()=>void;
   select:(x:number)=>void; overlay:(ev:Evaluation)=>void; error:(message:string)=>void;
 };
 
 export function designer(state:ProfileState,hooks:Hooks) {
+  const drawSection=sectionGraph(state,hooks);
   const d=()=>state.profile!, current=()=>d()[state.key], point=()=>current()[state.anchor];
   const station=()=>d().sections[state.station];
   let geometry:Evaluation,signature="",rows:AreaRow[]=[];
@@ -43,7 +47,7 @@ export function designer(state:ProfileState,hooks:Hooks) {
     <div class="input"><input id="${k}" type="number" step=".05" min=".6" max="6"></div></div>`).join("");
   function drawSlice() {
     const x=d().params.stationX, s=geometry.section(x);
-    field("sliceX").value=x.toFixed(2); range("slice",x);
+    field("sliceX").value=String(x); range("slice",x);
     drawSection(s); drawArea(rows,x);
     label("breadth",(s.w*2).toFixed(2)+" m"); label("depth",(s.h*2).toFixed(2)+" m");
     label("sliceArea",s.area.toFixed(2)+" m²");
@@ -54,9 +58,10 @@ export function designer(state:ProfileState,hooks:Hooks) {
     btn("insertStation").title=near?"Move the slice away from the existing station":"Insert a station at the inspection slice";
     side(); top(); hooks.select(x);
   }
-  function inspect(x:number) {
+  function inspect(x:number,exact=false) {
     const [a,b]=domain(d());
-    d().params.stationX=round(clamp(x,a,b)); drawSlice();
+    if(Number.isFinite(x))d().params.stationX=clamp(exact||x===station().x?x:round(x),a,b);
+    drawSlice();
   }
   function render() {
     if(!state.profile) return;
@@ -117,12 +122,12 @@ export function designer(state:ProfileState,hooks:Hooks) {
       field(id).min=String(a);field(id).max=String(b);
     }
     options("station",data.sections.map((_,i)=>"Station S"+(i+1)),state.station);
-    field("stationX").value=s.x.toFixed(2);
+    field("stationX").value=String(s.x);
     btn("removeStation").disabled=data.sections.length<=1;
     field("sym").checked=s.sym;
     for(const k of exponents) {range(k+"Range",s[k]);field(k).value=s[k].toFixed(2);}
     range("sliceCount",data.params.nx); field("slices").value=String(data.params.nx);
-    inspect(data.params.stationX);
+    inspect(data.params.stationX,true);
   }
   function setAxis(x:number,y:number) {
     if(state.key==="maxWidth"){
@@ -235,7 +240,7 @@ export function designer(state:ProfileState,hooks:Hooks) {
   }
   btn("dropPoint").onclick=()=>drop(state.key,state.anchor);
   field("slice").oninput=()=>inspect(field("slice").valueAsNumber);
-  field("sliceX").onchange=()=>inspect(Number(field("sliceX").value));
+  field("sliceX").onchange=()=>inspect(field("sliceX").valueAsNumber,true);
   const graph=byId("areas");
   function scrub(e:PointerEvent) {
     const [a,b]=domain(d());inspect(a+(b-a)*(e.offsetX-5)/Math.max(1,graph.clientWidth-10));
@@ -283,6 +288,6 @@ export function designer(state:ProfileState,hooks:Hooks) {
   }
   ["guides3d","comb2d","comb3d","polygon","combScale","combDensity","combLog","cut","equalAxes"].forEach(id=>field(id).oninput=display);
   display();
-  return {render,redraw,display,inspect,csv:()=>["x_m,width_m,height_m,center_z_m,area_m2,max_width_z_m",
+  return {render,redraw,display,inspect,resetSection:()=>drawSection(),csv:()=>["x_m,width_m,height_m,center_z_m,area_m2,max_width_z_m",
     ...rows.map(r=>[r.x,2*r.w,2*r.h,geometry.dimensions(r.x).mid,r.area,r.z].map(n=>n.toFixed(6)).join(","))].join("\r\n")};
 }

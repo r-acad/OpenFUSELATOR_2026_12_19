@@ -1,9 +1,11 @@
+import {pointLabels} from "./pointLabels";
 import {byId,canX,canY,canMoveCenter,linked,clamp,fine,guide,lime,limits,pointName,resize,type Design} from "./model";
 import {drawing,gridStep,inspectionLine,marker,constraintDialog} from "./drawing";
 import {canDeleteControl,removePoint} from "./model";
 import type {DrawStructure} from "./layout";
+import {drawOutlines,outlines,type Wings} from "./wings";
 
-type State = {design:Design; index:number};
+type State = {design:Design; index:number; wings?:Wings};
 type Context = CanvasRenderingContext2D;
 const mono = "11px Plex, monospace";
 
@@ -72,30 +74,33 @@ export function editor(id:"side"|"top", state:State, select:(index:number)=>void
     if (!w || !h) return;
     const {design,index}=state;
     const a=design.points, length=a.at(-1)!.x;
+    const wings=outlines(state.wings,side),outline=wings.flat();
     view.setFull(a.length>=24);
     if (!drag) {
-      const max = Math.max(1.7,...a.map(p=>Math.max(Math.abs(p.y),Math.abs(p.z))+p.r));
+      const max = Math.max(1.7,...outline.map(p=>Math.abs(p.y)),...a.map(p=>Math.max(Math.abs(p.y),Math.abs(p.z))+p.r));
+      const start=Math.min(0,...outline.map(p=>p.x)),stop=Math.max(length,...outline.map(p=>p.x));
       x0 = Math.max(35,w*.085);
-      sx = Math.max(1,w-x0-Math.max(25,w*.06))/length;
+      sx = Math.max(1,w-x0-Math.max(25,w*.06))/(stop-start);
       y0 = pixel(h*.5+9);
       sy = sx = Math.max(.1,Math.min(sx, (h-92)/(2*max)));
-      x0=(w-sx*length)/2;
+      x0=(w-sx*(start+stop))/2;
       [x0,y0,sx,sy]=view.transform(x0,y0,sx,sy);
     }
     const X=(x:number)=>x0+x*sx, Y=(y:number)=>y0-y*sy;
+    const light=byId<HTMLInputElement>("lightBackground").checked;
     const step=gridStep(sx,54),vertical=gridStep(sy,32);
     c.font=mono;
     c.textAlign="center"; c.textBaseline="middle";
     for (let j=Math.ceil(-x0/sx*4/step); X(j*step/4)<w; j++) {
       const x=pixel(X(j*step/4));
-      line(c,x,0,x,h,j%4 ? "#1b2026" : "#242a31");
+      line(c,x,0,x,h,light?(j%4?"#e1e7ed":"#ccd5de"):j%4?"#1b2026":"#242a31");
       if (j>=0 && j%4===0 && x<w-12) {
         c.fillStyle="#778390"; c.fillText(String(fine(j*step/4)),x,h-17);
       }
     }
     for(let j=Math.ceil((y0-h)*4/sy/vertical);Y(j*vertical/4)>=0;j++) {
       const y=pixel(Y(j*vertical/4));
-      line(c,0,y,w,y,j%4 ? "#1b2026":"#242a31");
+      line(c,0,y,w,y,light?(j%4?"#e1e7ed":"#ccd5de"):j%4?"#1b2026":"#242a31");
       if (j%4===0 && y>46 && y<h-30) {
         c.fillStyle="#778390"; c.fillText(String(fine(j*vertical/4)),22,y);
       }
@@ -114,7 +119,7 @@ export function editor(id:"side"|"top", state:State, select:(index:number)=>void
     for (const p of curve.reverse()) c.lineTo(X(p.x),Y(p[coord]-p.r));
     c.closePath();
     c.fillStyle="#bcf66910"; c.fill();
-    c.strokeStyle=lime; c.lineWidth=1.8; c.stroke();
+    c.strokeStyle=light?"#398140":lime; c.lineWidth=1.8; c.stroke();
     handles=[];
     for(const sign of [1,-1]) {
       c.beginPath();
@@ -132,7 +137,9 @@ export function editor(id:"side"|"top", state:State, select:(index:number)=>void
       const p=a[q.index];
       if(!linked(p.motion)||(coord===p.alignAxis&&q.sign===p.alignSign)) marker(c,q.x,q.y,p.motion);
     }
+    drawOutlines(wings,c,X,Y);
     drawStructure(c,side,X,Y);
+    pointLabels(c,handles.filter(q=>q.sign===1));
     view.mirror();
   }
   function hit(e:MouseEvent) {
@@ -181,6 +188,10 @@ export function editor(id:"side"|"top", state:State, select:(index:number)=>void
   };
   canvas.onpointerleave=()=>{hover=undefined; draw();};
   canvas.ondblclick=e=>{
+    const pos=slice.inspection();
+    if(pos!=null&&Math.abs(e.offsetX-x0-pos*sx)<14&&Math.abs(e.offsetY-canvas.clientHeight+25)<11){
+      byId("snapSlice").click();return;
+    }
     const h=hit(e);if(!h) {view.fit();return;}
     const edit=(fn:()=>void)=>{begin();fn();change();end();};
     constraintDialog(canvas,state.design.points,h.index,pointName(h.index),edit,coord,h.sign,false,

@@ -97,7 +97,7 @@ export function layoutEditor(state:AirframeState & {ground:number;activeDeck:num
   function controls() {
     if(!active) return;
     const l=layout();
-    section=xAt(section);
+    section=clamp(section,body.a,body.b);
     if(state.profile) state.profile.params.stationX=section;
     range("frameSlice",body.a,body.b,section);
     byId("frameSliceX").textContent=section.toFixed(2)+" m";
@@ -376,11 +376,11 @@ export function layoutEditor(state:AirframeState & {ground:number;activeDeck:num
       c.beginPath();c.roundRect(x-24,y-9,48,18,4);c.fill();c.stroke();
       c.fillStyle=color;c.fillText(text,x,y);
     }
-    if(side) {
+    if(side&&byId<HTMLInputElement>("showGround").checked) {
       const y=Y(state.ground);
       c.strokeStyle="#c1ac89";c.setLineDash([8,4,2,4]);c.beginPath();c.moveTo(35,y);c.lineTo(c.canvas.clientWidth,y);c.stroke();c.setLineDash([]);
       grip("ground",61,clamp(y,74,height-37),"↕ GND","#f2ca89",state.ground);
-    } else if(active&&deck()&&visible()) {
+    } else if(!side&&active&&deck()&&visible()) {
       const d=deck();
       for(const key of ["start","end"] as const) {
         const x=X(d[key]),s=body.at(d[key]),y=Y(s.y+halfChord(s,d.z)),end=key==="end";
@@ -421,7 +421,7 @@ export function layoutEditor(state:AirframeState & {ground:number;activeDeck:num
   new ResizeObserver(drawSection).observe(sectionCanvas);
   return {draw,overlay,refresh,body:()=>body,obj:()=>interiorObj(parts),
     inspection:()=>active&&!state.profile?section:undefined,
-    moveSlice:(x:number)=>{section=xAt(x);controls();hooks.redraw();},
+    moveSlice:(x:number,exact=false)=>{section=exact?x:xAt(x);controls();hooks.redraw();},
     moveDeck:(index:number,z:number)=>{state.activeDeck=index;setLevel(z);update();},
     inspect:(x:number)=>{
     if(active&&state.profile&&section!==x) {section=x;controls();}

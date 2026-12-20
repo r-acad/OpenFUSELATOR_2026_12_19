@@ -12,16 +12,55 @@ import {cabinView} from "../web/cabinView";
 import {panicSound} from "../web/panic";
 import {emptyOutfit,createItem,inspectFit,readOutfit,loadOf,units,ramp} from "../web/outfit";
 import {limitsAt,windshield} from "../web/sight";
-import {fluid,edges,sectionEdges,outline,boxBounds,defaults,meshSettings} from "../web/flow";
+import {fluid,edges,sectionEdges,sectionPolygons,outline,boxBounds,defaults,meshSettings} from "../web/flow";
+import {variable} from "../web/cfdView";
+import {defaultWings,readWings,wingData} from "../web/wings";
+import {surfaceFlow,wallOwners} from "../web/streamlines";
 import {layers} from "../web/renderLayers";
 import {readModel,readReference} from "../web/reference";
 import {placement,cutOBJ} from "../web/referenceGeometry";
 import {drawingSVG} from "../web/technical";
 import {changeLength} from "../web/length";
 import {moveEnd,setNose,curvatureRate} from "../web/profiles";
+import {readSpheres,instances} from "../web/payload";
+import {setProjection} from "../web/projection";
+import {planeZ,readTailstrike} from "../web/tailstrike";
+import {ArcRotateCamera,Vector3} from "../web/vendor/babylon.js";
 
 const near=(x,y)=>assert.ok(Math.abs(x-y)<1e-5,`${x} differs from ${y}`);
 const ev=evaluator(preset("transport"));
+{
+  const gear=readTailstrike({enabled:true,x:21.3,y:-1.7,z:-3.6,pitch:10,bank:7,bankPitch:12});
+  const rad=Math.PI/180;
+  for(const rotated of [false,true])near(planeZ(gear,rotated,gear.x,gear.y),gear.z);
+  near(planeZ(gear,false,gear.x+10,5),gear.z+10*Math.tan(10*rad));
+  near(planeZ(gear,true,gear.x+10,gear.y+3),gear.z+10*Math.tan(12*rad)+3*Math.tan(7*rad)/Math.cos(12*rad));
+  near(planeZ({...gear,bank:-7},true,27,gear.y-1),planeZ(gear,true,27,gear.y+1));
+  assert.throws(()=>readTailstrike({...gear,bank:90}));
+  assert.throws(()=>readTailstrike({...gear,pitch:NaN}));
+}
+{
+  const centre={x:12,y:0,z:.9,r:.12,symmetric:true};
+  const points=readSpheres([centre,{...centre,y:-1.3},{x:7,y:.5,z:.3,r:.08}]);
+  const drawn=instances(points);
+  assert.deepEqual(drawn.map(p=>[p.index,p.y,p.mirror]),[[0,0,false],[1,-1.3,false],[1,1.3,true],[2,.5,false]]);
+  assert.equal(points.length,3);
+  assert.throws(()=>readSpheres([{...centre,symmetric:1}]));
+  const engine=new NullEngine(),scene=new Scene(engine),origin=new Vector3(15,1,0);
+  const c=new ArcRotateCamera("switch",-Math.PI/2,Math.PI/2,10,Vector3.Zero(),scene);
+  setProjection(c,origin,30,20,2,1,true,32);
+  assert.equal(c.mode,1);
+  near(c.orthoRight-c.orthoLeft,30);
+  near(c.orthoTop-c.orthoBottom,20);
+  setProjection(c,origin,30,20,2,1,false,32);
+  assert.equal(c.mode,0);
+  near(2*c.radius*Math.tan(c.fov/2),20);
+  near(c.target.x,17);near(c.target.y,2);
+  setProjection(c,origin,30,20,2,1,true,32);
+  near(c.target.x,15);near(c.target.y,1);
+  scene.dispose();engine.dispose();
+  console.log("Passed payload reflection and matched camera scale checks.");
+}
 {
   const d=preset("transport");
   setNose(d,false,1/.65,3);setNose(d,true,1/.85,3);
@@ -190,7 +229,79 @@ assert.equal(edges(tet,4,4).length,12);
 assert.equal(sectionEdges({xyz,tet},0,.5).indices.length,8);
 assert.equal(sectionEdges({xyz,tet},2,.5).indices.length,6);
 assert.equal(sectionEdges({xyz,tet},0,2).indices.length,0);
+{
+  const sections=sectionPolygons({xyz,tet:new Uint32Array([0,1,2,1,0,1,2,3])},2,.5);
+  assert.equal(sections.cells.length,1);
+  assert.equal(sections.cells[0],1);
+  assert.equal(sections.offsets[1],3);
+  assert.equal(sectionPolygons({xyz,tet},2,1).cells.length,0);
+  assert.equal(sectionPolygons({xyz,tet},2,0).cells.length,1);
+  const f={p:new Float32Array([2]),U:new Float32Array([3,-4,0]),cp:new Float32Array([.25])};
+  assert.equal(variable(f,"speed",true,4,1.5)[0],5);
+  assert.equal(variable(f,"uy",true,4,1.5)[0],-4);
+  assert.equal(variable(f,"cp",true,4,1.5)[0],.25);
+  assert.equal(variable(f,"pressure",true,4,1.5)[0],3);
+  assert.equal(variable(f,"pressure",false,4,1.5)[0],3);
+  const T=new Float32Array([288.15]);
+  near(variable({...f,T},"mach",true,238,1.225)[0],5/Math.sqrt(1.4*287.05*288.15));
+  assert.equal(variable({...f,T},"temperature",true,238,1.225),T);
+  const wings=defaultWings();
+  assert.ok(!wings.wing.enabled);
+  assert.deepEqual(readWings(wings),wings);
+  assert.throws(()=>readWings({...wings,fin:{...wings.fin,tip:0}}));
+  for(const name of ["wing","tail","fin"]) {
+    const w=wings[name],fin=name==="fin",data=wingData(w,fin);
+    assert.ok(data.normals.every(Number.isFinite));
+    const span=data.positions.filter((_,i)=>i%3===(fin?1:2));
+    near(Math.max(...span)-Math.min(...span),w.span);
+  }
+  assert.throws(()=>meshSettings({...defaults(),xcalibre:{...defaults().xcalibre,compressible:true,mach:1.3}}));
+}
 console.log("Passed aircraft layout, frame, bulkhead, comb and tetrahedral section checks.");
+
+{
+  // Two wall triangles at z=0 with owner cells listed in reverse order.
+  const points=new Float32Array([0,-1,0, 1,-1,0, 1,1,0, 0,1,0, .5,0,1]);
+  const wall=new Uint32Array([0,1,2, 0,2,3]),cells=new Uint32Array([3,4,0,2, 4,2,1,0]);
+  assert.deepEqual([...wallOwners(5,wall,cells)],[1,0]);
+  const field=(ux,uy,uz)=>surfaceFlow(points,wall,cells,new Float32Array([ux,uy,uz,ux,uy,uz]),10);
+  const paths=field(8,0,3).lines(.4,12,1);
+  assert.equal(paths.length,12);
+  for(const path of paths) {
+    near(path[0][0],0);near(path.at(-1)[0],1);
+    for(let i=0;i<path.length;i++) {
+      near(path[i][2],0);near(path[i][1],path[0][1]);
+      if(i) assert.ok(path[i][0]>=path[i-1][0]);
+    }
+  }
+  const reverse=field(-3,0,0).lines(.4,4,1);
+  near(reverse[0][0][0],1);near(reverse[0].at(-1)[0],0);
+  const diagonal=field(1,1,0).lines(.4,6,1);
+  for(const path of diagonal) for(const [x,y] of path) near(y-x,path[0][1]-path[0][0]);
+  assert.equal(field(0,0,1).lines(.4,4,1).length,0);
+  assert.equal(field(0,0,0).lines(.4,4,1).length,0);
+  assert.equal(field(1,0,0).lines(2,4,1).length,0);
+  assert.equal(surfaceFlow(points,wall,new Uint32Array(),new Float32Array(),10).lines(.4,4,1).length,0);
+    // Fine, offset strip with varying speed. A midpoint can approach an
+    // edge to within less than one representable world-space displacement.
+    const strip=[],skin=[],tets=[],vel=[];
+    for(let i=0;i<=128;i++) {
+      const x=150+i/128,j=i*2;
+      strip.push(x,0,0,x,.01,0);
+      if(i===128) break;
+      skin.push(j,j+2,j+3,j,j+3,j+1);
+      tets.push(j,j+2,j+3,258,j,j+3,j+1,258);
+      vel.push(10+Math.sin(i),0,0,10+Math.cos(i),0,0);
+    }
+    strip.push(150.5,.005,1);
+    const fine=surfaceFlow(new Float32Array(strip),new Uint32Array(skin),new Uint32Array(tets),new Float32Array(vel),10);
+    const tracks=fine.lines(150.401,8,1);
+    assert.equal(tracks.length,8);
+    for(const track of tracks) {
+      near(track[0][0],150);near(track.at(-1)[0],151);
+    }
+  console.log("Passed streamline face ownership, tangency, crossing, reversal and stagnation checks.");
+}
 
 const interior=cabinView(scene);
 {
@@ -506,6 +617,14 @@ console.log("Passed cabin, door, seating, route and animation checks.");
   assert.equal(result.quality.patches.body,result.triangles);
   assert.ok(result.quality.min_volume>0 && result.quality.min_sicn>0);
   assert.deepEqual(meshSettings({domain:"external",size:.42,box:null}),defaults());
+  assert.equal(meshSettings({...defaults(),solver:"SU2"}).solver,"SU2");
+  assert.equal(meshSettings({...defaults(),solver:undefined}).solver,"XCALibre");
+  assert.throws(()=>meshSettings({...defaults(),solver:"unknown"}));
+  const half={...defaults(),symmetry:true};
+  assert.equal(meshSettings(half).symmetry,true);
+  for(const beta of [-2,1e-10]) assert.equal(meshSettings({...half,xcalibre:{...half.xcalibre,beta}}).symmetry,false);
+  assert.throws(()=>meshSettings({...half,xcalibre:{...half.xcalibre,alpha:90}}));
+  assert.equal(boxBounds(0,37.6,box,true)[1],0);
   assert.throws(()=>meshSettings({...defaults(),xcalibre:{...defaults().xcalibre,nu:-1}}));
   const mesh=fluid(result);
   assert.deepEqual(mesh.bounds,bounds);
@@ -527,5 +646,19 @@ console.log("Passed cabin, door, seating, route and animation checks.");
   render.domain();render.setResult();
   assert.ok(scene.meshes.every(m=>!m.isEnabled()));
   console.log("Checked live Gmsh result and Babylon mesh layers",result.cells,"tetrahedra",result.nodes,"nodes.");
+  const halfResponse=await fetch(new URL("/api/mesh",location.href),{
+    method:"POST",headers:{"Content-Type":"application/msgpack"},
+    body:encode({...preset("transport"),domain:"external",size:.5,box,symmetry:true,alpha:4})
+  });
+  const cutModel=decode(new Uint8Array(await halfResponse.arrayBuffer()));
+  assert.equal(halfResponse.status,200,cutModel.error);
+  const halfMesh=fluid(cutModel);
+  assert.ok(halfMesh.symmetry.length>0&&halfMesh.symmetry.every(i=>halfMesh.xyz[3*i+1]===0));
+  const plane=sectionPolygons(halfMesh,1,0);
+  assert.equal(plane.cells.length,halfMesh.symmetry.length/3);
+  render.setResult(cutModel);render.showFlow(true,"1",0);
+  assert.ok(scene.meshes.some(m=>m.name==="symmetry"&&m.isEnabled()));
+  render.setResult();
+  console.log("Checked XZ field cut and symmetry triangles",plane.cells.length);
 }
 engine.dispose();

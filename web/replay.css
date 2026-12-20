@@ -1,0 +1,92 @@
+#optPanel #replayMovie,#optPanel #replayCompare { color:var(--lime); border-color:#586f40; height:34px }
+#optPanel #replayOpen { font-size:11px; height:26px; padding:0 6px }
+#optPanel #replayStatus { color:#91d6f1 }
+#optPanel #replayStatus.failed { color:#ff998b }
+#shapeReplay { width:min(1500px,96vw); height:min(990px,94dvh); max-height:96dvh; max-width:98vw; padding:0; overflow:hidden; background:#181c22 }
+#shapeReplay[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto }
+#shapeReplay::backdrop { background:#06090dca; backdrop-filter:none }
+#replayView.loading::before { content:"Preparing 3D view…"; position:absolute; inset:0; display:grid; place-items:center; font-size:13px; color:#b5c5d5; pointer-events:none }
+#shapeReplay header { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:16px; padding:13px 20px; background:#1b1f26 }
+#replayTitle { font-size:17px; font-weight:600; letter-spacing:-.4px }
+#replayInfo { margin-left:12px }
+.replayFiles { display:flex; gap:9px; align-items:center; justify-self:end }
+#shapeReplay button { font-size:12px; height:31px }
+#shapeReplay button:focus-visible,#shapeReplay select:focus-visible,#shapeReplay input:focus-visible { outline:2px solid #91d6f1; outline-offset:3px }
+#shapeReplay label { display:flex; gap:7px; align-items:center; color:#bac4d0; font-size:12px; cursor:pointer }
+#shapeReplay select { font-size:12px; height:31px; padding:0 7px; width:auto; background:#20262e }
+.replayTabs { display:flex; gap:3px; align-items:center; padding:3px; background:#11151a; border-radius:7px; border:1px solid #323a44 }
+.replayTabs button { padding:0 16px; border-radius:4px; color:#aeb9c4 }
+.replayTabs button[aria-pressed=true] { color:var(--lime); background:#303c2d }
+#replayLayout { display:grid; grid-template-columns:minmax(0,1fr) clamp(265px,23vw,340px); min-height:0 }
+#replayScene { min-height:0; min-width:0; display:grid; grid-template-rows:auto minmax(0,1fr) auto; background:#11151b }
+.replayToolbar,.replayLegend,#replayButtons,#sectionLegend,#sectionDelta,#replayTransport { display:flex; align-items:center; gap:12px }
+.replayToolbar { flex-wrap:wrap; padding:12px 16px; gap:8px; border-bottom:1px solid #272e38 }
+.replayToolbar button { padding:0 10px }
+.replayToolbar .replayGain { margin-left:auto }
+#replayTightest { color:#ffcf56; font-size:12px; margin-top:10px; height:28px; width:100% }
+#replayView { position:relative; min-height:0; overflow:hidden; background:radial-gradient(ellipse at 50% 45%,#202c39 0%,#141b25 65%,#11161d) }
+#replayView.light { background:radial-gradient(ellipse at 50% 45%,#fff,#d5dee6) }
+#replayCanvas { width:100%; height:100%; display:block; cursor:grab; touch-action:none }
+#replayCanvas:active { cursor:grabbing }
+#replayView span { position:absolute; pointer-events:none; font:12px var(--mono); top:14px; left:18px; color:var(--lime); padding:4px 8px; background:#131a22d9; border-radius:4px }
+#replayView #replayOriginal { color:#d5e0ee }
+#shapeReplay.comparing #replayView #replayLabel { top:calc(50% + 14px) }
+#shapeReplay.comparing #replayView::after { content:""; position:absolute; left:0; right:0; top:50%; height:1px; background:#46505d; pointer-events:none }
+#replayView #replayScaled { left:auto; right:14px; color:#ffc38d }
+#replayClearance { position:absolute; left:14px; bottom:12px; pointer-events:none; padding:7px 10px;
+  border-radius:5px; background:#101720e6; color:#e0e9fa; font:11px/1.5 var(--mono) }
+#replayGear { color:#b0c1d5 }
+@media(max-height:700px) { #replayGear { display:none } }
+.replayLegend { border-top:1px solid #2b333d; padding:14px 18px; gap:9px; font:11px var(--mono); color:#becbda }
+.replayLegend span:first-child,.replayHelp { font:12px Inter,sans-serif; color:#a6b1bf }
+.replayLegend i { width:clamp(80px,11vw,190px); height:7px; border-radius:5px; background:linear-gradient(90deg,#398ef9,#d4e5e9 50%,#ff935a) }
+.replayHelp { margin-left:auto }
+#replayInspect { display:flex; flex-direction:column; border-left:1px solid #333b46; overflow:auto; scrollbar-width:thin }
+#replayInspect>div { padding:18px }
+#replayInspect strong { font-weight:550; color:#e4e9f1 }
+#replayStats { border-bottom:1px solid var(--edge) }
+#replayDrag { font:600 19px Inter,sans-serif; color:var(--lime) }
+#replayMetrics td,#replayStats th { padding:6px 0; font-weight:400; border-bottom:1px solid #2e343e }
+#replayStats table { margin-top:10px; text-align:right; width:100%; border-collapse:collapse; font:12px var(--mono) }
+#replayStats :is(td,th):first-child { text-align:left }
+#replayStats th,#replayStats td:first-child { font:12px Inter,sans-serif; color:#acb8c5 }
+#replayCaution { color:#ffb684; margin:9px 0 0 }
+#replaySection { flex:1; display:flex; flex-direction:column; gap:13px; min-height:345px }
+#replayX { font:12px var(--mono); color:#74e9df }
+#sectionCanvas { flex:1 0 125px; width:100%; height:0; min-height:125px; max-height:335px; background:#13181e; border:1px solid #2f3742; border-radius:6px }
+#sectionLegend { justify-content:center; font-size:11.5px; color:#becada }
+#sectionLegend span::before { content:""; width:17px; display:inline-block; border-top:2px dashed #dde6f0; margin:0 6px 3px 0 }
+#sectionLegend #sectionNow::before { border-top:2px solid var(--lime) }
+#sectionDelta { justify-content:space-between; color:var(--muted); font-size:12px }
+#sectionDelta b { display:block; font:13px var(--mono); color:#ebf0fa; margin-top:4px }
+#sectionDelta span:last-child { text-align:right }
+#shapeReplay #sectionPeak { height:25px; padding:0 8px; font-size:11px }
+#shapeReplay input[type=range] { flex:none; width:100%; margin:6px 0; --pct:0%; cursor:pointer }
+#replayTransport { justify-content:space-between; gap:26px; border-top:1px solid #383f49; background:#1b2027; padding:15px 20px; min-height:69px }
+#replayTimeline { flex:1; min-width:0 }
+#replayTimeline strong { color:#e6ecf4; font-weight:500; font-size:12px }
+#replayButtons { gap:6px; flex-wrap:wrap }
+#replayButtons label { margin:0 6px }
+#replayButtons button { font-size:11px; padding:0 10px }
+#replayButtons #framePlay { width:84px; font-size:12px }
+#compareHelp { color:#b5c3d0; margin:auto; font-size:12px }
+@media(max-width:1050px) {
+  #replayMeta,.replayHelp,#replayInfo { display:none }
+  #replayInspect>div { padding:13px }
+  .replayToolbar { padding:8px }
+}
+@media(max-width:760px) {
+  #shapeReplay[open] { overflow:auto; display:block }
+  #shapeReplay header { display:flex; justify-content:space-between; padding:10px; gap:5px }
+  #replayTitle { font-size:14px }
+  #shapeReplay header { flex-wrap:wrap }
+  #shapeReplay #replaySave { padding-inline:7px; font-size:11.5px }
+  .replayTabs button { padding:0 7px }
+  #replayLayout { display:flex; flex-direction:column }
+  #replayScene { height:62dvh; min-height:430px }
+  #replayInspect { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); border-top:1px solid var(--edge) }
+  #replayTransport { position:sticky; bottom:0; padding:10px; gap:8px; flex-direction:column }
+  #replayTimeline { width:100% }
+  .replayLegend { font-size:10px; padding:10px 6px; gap:5px }
+  .replayLegend span:first-child { font-size:11px }
+}

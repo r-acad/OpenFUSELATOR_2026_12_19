@@ -1,7 +1,9 @@
 import {Engine, Scene, ArcRotateCamera, Mesh, VertexData, ShaderMaterial,
   Matrix, Vector3, Vector4, Color3, Color4, CreateLineSystem} from "./vendor/babylon.js";
-import { byId, resize, type Surface, type MeshResult } from "./model";
+import { byId, resize, type Design, type Surface, type MeshResult } from "./model";
+import {pointLabels} from "./pointLabels";
 import { combLength,keys, type Profiles, type Evaluation } from "./profiles";
+import {payloadLayer} from "./payload";
 import {externalLayer,layers} from "./renderLayers";
 import {draggers} from "./draggers";
 import {limitsAt} from "./sight";
@@ -11,6 +13,7 @@ import type {Plan} from "./cabin";
 import type {Pose} from "./passengers";
 import {slideFor} from "./passengers";
 import type {Reference} from "./reference";
+import {parts,wingData,type Wings} from "./wings";
 
 const vertexSource = `
   precision highp float;
@@ -270,6 +273,23 @@ export function viewer() {
     return mat;
   };
   const material=shader(paint), gridMaterial=shader(floor,true);
+  let wingKey="";
+  const foils:Mesh[]=[];
+  function wings(settings:Wings) {
+    const key=JSON.stringify(settings);
+    if(wingKey===key) return;
+    wingKey=key;
+    for(const mesh of foils) mesh.dispose();
+    foils.length=0;
+    for(const name of parts) {
+      if(!settings[name].enabled) continue;
+      const mesh=new Mesh(name,scene);
+      wingData(settings[name],name==="fin").applyToMesh(mesh);
+      mesh.material=material;mesh.setEnabled(mode!=="Mesh"&&mode!=="Gaussian");
+      foils.push(mesh);
+    }
+    if(hull&&fitted&&!boxFit) fit();
+  }
   material.setFloat("doorCount",0).setFloat("roof",1e6).setVector4("rearGate",new Vector4(1e6,0,0,0));
   const field=(id:string)=>byId<HTMLInputElement>(id);
   const stationSwitch=field("stations3d"),stationButton=byId("stationToggle");
@@ -357,7 +377,11 @@ export function viewer() {
   field("seeThrough").oninput=()=>{field("translucent").checked=field("seeThrough").checked;opacity();};
   opacity();
   const probe=byId("probe");
-  function profiles(d:Profiles|null,ev?:Evaluation) {
+  let labelProfile:Profiles|null=null,labelEval:Evaluation|undefined,labelsDirty=true;
+  let circular:Design|undefined;
+  function profiles(d:Profiles|null,ev?:Evaluation,simple?:Design) {
+    circular=simple;
+    labelProfile=d;labelEval=ev;labelsDirty=true;
     comb?.dispose(false,true); comb=undefined;
     extra.clip(d&&field("cut").checked?selected:-1e6);
     cabin.clip(d&&field("cut").checked?selected:-1e6);
@@ -407,11 +431,13 @@ export function viewer() {
   });
   canvas.addEventListener("pointerleave",()=>probe.hidden=true);
   function display(next:string) {
+    labelsDirty=true;
     tools.invalidate();
     mode=next;
     extra.display(next);cabin.show(next==="Shaded"||next==="Wireframe");opacity();
     byId("mode").textContent=next;
     hull?.setEnabled(next!=="Mesh"); triangles?.setEnabled(next==="Mesh"&&field("wall").checked);
+    for(const foil of foils) foil.setEnabled(next!=="Mesh"&&next!=="Gaussian");
     byId("meshStats").hidden=next!=="Mesh";
     material.setFloat("mode",["Shaded","Wireframe","Mesh","Gaussian","Zebra"].indexOf(next));
     byId("legend").hidden=next!=="Gaussian";probe.hidden=true;
@@ -430,7 +456,7 @@ export function viewer() {
     const aspect=canvas.clientWidth/Math.max(1,canvas.clientHeight);
     let distance=Math.max((view==="Front"?diameter:len)*1.16/Math.max(.25,aspect),
       diameter*1.76+(view==="Perspective"?len*.107:0))/(2*Math.tan(camera.fov/2));
-    const targetX=view==="Perspective"?len*(.5-.105*len/distance):len/2;
+    const targetX=view==="Perspective"&&!field("parallel").checked?len*(.5-.105*len/distance):len/2;
     boxFit=domain&&!!boxBounds;
     if(boxFit&&boxBounds) {
       const [x,y,z,X,Y,Z]=boxBounds;
@@ -440,6 +466,21 @@ export function viewer() {
       const height=Math.abs(Math.cos(beta))*depth+Math.sin(beta)*dz;
       distance=Math.max(width/Math.max(.1,aspect),height)*.63/Math.tan(camera.fov/2)+Math.hypot(dx,dy,dz)/2;
       camera.setTarget(new Vector3((x+X)/2,(z+Z)/2,(y+Y)/2));
+    } else if(foils.length&&bounds) {
+      const boxes=[bounds,...foils.map(f=>f.getBoundingInfo().boundingBox)];
+      const lo=bounds.minimum.clone(),hi=bounds.maximum.clone();
+      for(const b of boxes) {lo.minimizeInPlace(b.minimum);hi.maximizeInPlace(b.maximum);}
+      const target=lo.add(hi).scale(.5);
+      camera.setTarget(target);
+      const half=Math.tan(camera.fov/2);
+      distance=0;
+      for(const b of boxes) for(const p of b.vectors) {
+        const {x,y,z}=p.subtract(target),h=x*Math.cos(alpha)+z*Math.sin(alpha);
+        const width=Math.abs(x*Math.sin(alpha)-z*Math.cos(alpha));
+        const height=Math.abs(y*Math.sin(beta)-h*Math.cos(beta));
+        const depth=h*Math.sin(beta)+y*Math.cos(beta);
+        distance=Math.max(distance,depth+1.12*Math.max(width/Math.max(.1,aspect),height)/half);
+      }
     } else camera.setTarget(new Vector3(origin+targetX,center?.y??0,center?.z??0));
     camera.maxZ=Math.max(2500,distance*6);
     camera.upperRadiusLimit=camera.maxZ*.75;
@@ -447,7 +488,7 @@ export function viewer() {
     camera.alpha=alpha; camera.beta=beta; camera.radius=distance;
     camera.inertialAlphaOffset=camera.inertialBetaOffset=camera.inertialRadiusOffset=0;
     cameraName=view;
-    byId("cameraName").textContent=view;
+    caption(view);
     fitted=true;
   }
   function surface(s:Surface, count:number) {
@@ -486,6 +527,23 @@ export function viewer() {
       c.fillText(name,x+d.x*(radius+12),y-d.y*(radius+12));
     }
     c.fillStyle="#e0e6ea"; c.beginPath(); c.arc(x,y,3,0,Math.PI*2); c.fill();
+    if(field("pointLabels").checked&&camera.layerMask!==externalLayer&&mode!=="Mesh"){
+      const entries:Parameters<typeof pointLabels>[1]=[];
+      function label(at:InstanceType<typeof Vector3>,index:number,key?:typeof keys[number]){
+        const v=Vector3.TransformCoordinates(at,scene.getTransformMatrix());
+        if(v.z>=-1&&v.z<=1)entries.push({key,index,x:(1+v.x)*w/2,y:(1-v.y)*h/2});
+      }
+      circular?.points.forEach((p,index)=>label(new Vector3(p.x,p.z+p.r,p.y),index));
+      if(labelProfile&&labelEval)for(const key of keys){
+        if(key==="maxWidth"&&labelProfile.autoWidth)continue;
+        for(const [index,p] of labelProfile[key].entries()){
+          const dim=labelEval.dimensions(p.x);
+          const at=key==="width"||key==="maxWidth"?new Vector3(p.x,dim.z,dim.w):new Vector3(p.x,p.y,0);
+          label(at,index,key);
+        }
+      }
+      pointLabels(c,entries);
+    }
   }
   new ResizeObserver(()=>{
     ratio=Math.min(window.devicePixelRatio || 1,2);
@@ -511,10 +569,10 @@ export function viewer() {
     if(!mesh?.isEnabled()||Math.hypot(start.x-e.clientX,start.y-e.clientY)>4) return;
     const visible=(p:Vector3)=>(!document.body.classList.contains("advanced")||!field("cut").checked||p.x>=selected)&&
       (!(mode==="Shaded"||mode==="Wireframe")||visibleSkin(p));
-    let hit=scene.pick(e.offsetX,e.offsetY,m=>m===mesh);
+    let hit=scene.pick(e.offsetX,e.offsetY,m=>m===mesh||foils.includes(m)&&m.isEnabled());
     // Shader cuts don't remove triangles from Babylon's picking geometry.
     if(hit.pickedPoint&&!visible(hit.pickedPoint)) {
-      hit=scene.pick(e.offsetX,e.offsetY,m=>m===mesh,false,camera,(a,b,c,ray)=>{
+      hit=scene.pick(e.offsetX,e.offsetY,m=>m===mesh||foils.includes(m)&&m.isEnabled(),false,camera,(a,b,c,ray)=>{
         const q=ray.intersectsTriangle(a,b,c);
         return !!q&&visible(ray.origin.add(ray.direction.scale(q.distance)));
       });
@@ -532,34 +590,57 @@ export function viewer() {
   byId("fit").onclick=()=>fit("Perspective");
   field("lines").onchange=()=>{field("isoLines").checked=field("lines").checked;updateLines();};
   field("isoLines").onchange=()=>{field("lines").checked=field("isoLines").checked;updateLines();};
+  function showGround(on:boolean){
+    ground.setEnabled(on);
+    field("showGround").checked=field("externalGround").checked=on;
+    byId("grid").setAttribute("aria-pressed",String(on));
+    tools.invalidate();
+  }
   byId("grid").onclick=()=>{
-    ground.setEnabled(!ground.isEnabled());
-    byId("grid").setAttribute("aria-pressed",String(ground.isEnabled()));
+    field("showGround").checked=!ground.isEnabled();
+    field("showGround").dispatchEvent(new Event("change"));
   };
+  let preset=cameraName;
+  function caption(name:string) {
+    preset=name;
+    byId("cameraName").textContent=field("parallel").checked?(name==="Perspective"?"Parallel":name+" · Parallel"):name;
+  }
+  function projection(){
+    camera.mode=field("parallel").checked?1:0;
+    caption(preset);
+    tools.invalidate();
+  }
+  field("parallel").onchange=projection;
   document.querySelectorAll<HTMLElement>("[data-camera]").forEach(b=>b.onclick=()=>fit(b.dataset.camera!));
   document.querySelectorAll<HTMLElement>("[data-mode]").forEach(b=>b.onclick=()=>display(b.dataset.mode!));
   let previous=Matrix.Zero();
+  const replay=byId<HTMLDialogElement>("shapeReplay");
   engine.runRenderLoop(()=>{
-    if(!canvas.clientWidth) return;
+    if(!canvas.clientWidth||replay?.open) return;
     camera.panningSensibility=canvas.clientHeight*2.6/camera.radius;
-    material.setVector3("eye",camera.position);
+    if(camera.mode===1){
+      const h=camera.radius*Math.tan(camera.fov/2),w=h*canvas.clientWidth/Math.max(1,canvas.clientHeight);
+      camera.orthoLeft=-w;camera.orthoRight=w;camera.orthoTop=h;camera.orthoBottom=-h;
+    }
+    material.setVector3("eye",camera.mode===1?camera.position.subtract(camera.target).normalize().scale(1e6):camera.position);
     scene.render();
     const moved=!previous.equals(scene.getTransformMatrix())||overlay.width!==Math.round(overlay.clientWidth*ratio);
     tools.update(moved,mode!=="Mesh");
-    if(moved) {
-      previous.copyFrom(scene.getTransformMatrix()); axes();
+    if(moved||labelsDirty) {
+      labelsDirty=false;previous.copyFrom(scene.getTransformMatrix()); axes();
     }
   });
   function snapshot() {
     return {alpha:camera.alpha,beta:camera.beta,radius:camera.radius,target:camera.target.asArray(),
-      mode:mode==="Mesh"?"Shaded":mode,cameraName:byId("cameraName").textContent??cameraName,
+      mode:mode==="Mesh"?"Shaded":mode,cameraName:preset,parallel:field("parallel").checked,
       grid:ground.isEnabled()};
   }
   function restore(v:ReturnType<typeof snapshot>) {
     if(!Array.isArray(v?.target)||v.target.length!==3||![...v.target,v.alpha,v.beta,v.radius].every(x=>Number.isFinite(x)&&Math.abs(x)<1e6)||v.radius<.3) return;
     if(["Shaded","Wireframe","Gaussian","Zebra"].includes(v.mode)) display(v.mode);
     if(["Perspective","Side","Top","Front"].includes(v.cameraName)) cameraName=v.cameraName;
-    byId("cameraName").textContent=["Cabin","Reference"].includes(v.cameraName)?v.cameraName:cameraName;
+    preset=["Cabin","Reference","Evacuation"].includes(v.cameraName)?v.cameraName:cameraName;
+    field("parallel").checked=v.parallel===true;projection();
     camera.setTarget(Vector3.FromArray(v.target));camera.alpha=v.alpha;camera.beta=v.beta;
     camera.maxZ=Math.max(2500,v.radius*6);camera.upperRadiusLimit=camera.maxZ*.75;camera.radius=v.radius;
     camera.inertialAlphaOffset=camera.inertialBetaOffset=camera.inertialRadiusOffset=0;
@@ -587,9 +668,9 @@ export function viewer() {
       return {dx:origin.x+t*direction.x-point.x,dy:axis==="y"?origin.z+t*direction.z-point.z:0};
     }};
   }
-  return {surface,showMesh,profiles,structure:extra.structure,tools,snapshot,restore,cabinHit,planes:extra.planes,
+  return {showGround,labels:()=>{labelsDirty=true;},surface,wings,showMesh,profiles,payload:payloadLayer(scene),tailPlanes:extra.tailPlanes,structure:extra.structure,tools,snapshot,restore,cabinHit,planes:extra.planes,
     reference:(models:Reference[],focus?:number,isolate=false)=>{
-      camera.layerMask=isolate&&models.length?externalLayer:normalLayers;
+      labelsDirty=true;camera.layerMask=isolate&&models.length?externalLayer:normalLayers;
       tools.invalidate();
       const sphere=extra.showReference(models,focus);
       tools.update(false,mode!=="Mesh");
@@ -598,7 +679,7 @@ export function viewer() {
       camera.setTarget(sphere.centerWorld.clone());camera.maxZ=Math.max(2500,6*distance);
       camera.upperRadiusLimit=camera.maxZ*.75;camera.radius=distance;
       camera.inertialAlphaOffset=camera.inertialBetaOffset=camera.inertialRadiusOffset=0;
-      fitted=boxFit=false;byId("cameraName").textContent="Reference";
+      fitted=boxFit=false;caption("Reference");
     },
     evacuationCamera:(p:Plan)=>{
       const slides=p.exits.map(e=>slideFor(p,e)).filter(s=>!!s);
@@ -609,7 +690,7 @@ export function viewer() {
       camera.alpha=-Math.PI/2;camera.beta=.72;
       camera.radius=Math.max((p.body.b-p.body.a+1)/aspect,w-low+Math.abs(p.ground)*.68+2)*.62/Math.tan(camera.fov/2);
       camera.inertialAlphaOffset=camera.inertialBetaOffset=camera.inertialRadiusOffset=0;
-      byId("cameraName").textContent="Evacuation";fitted=boxFit=false;
+      caption("Evacuation");fitted=boxFit=false;
     },
     setCabin,setAft:(a:Plan["aft"])=>{aftLimits(a);cabin.setAft(a);},animate:cabin.animate,
     roof:(height:number,deck:number)=>{
@@ -622,7 +703,7 @@ export function viewer() {
       camera.setTarget(new Vector3((start+end)/2,z+.5,0));
       camera.alpha=-Math.PI/2;camera.beta=.64;camera.radius=radius;
       camera.inertialAlphaOffset=camera.inertialBetaOffset=camera.inertialRadiusOffset=0;
-      fitted=false;boxFit=false;byId("cameraName").textContent="Cabin";
+      fitted=false;boxFit=false;caption("Cabin");
     },
     select:(x:number)=>{
       tools.invalidate();

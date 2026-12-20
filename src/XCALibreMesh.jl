@@ -4,16 +4,50 @@
 using Printf
 import ZipFile, TOML
 
-const patch_names = ("body","inlet","outlet","farfield")
+# Body must come first for the wall pressure reader. With both flow angles
+# nonzero every outer face is either upstream or downstream.
+patch_names(groups) = filter(k->haskey(groups,k),("body","inlet","outlet","farfield","symmetry"))
+
+# ZipFile 0.10 forwards unsafe_write to its deflater, which only specializes
+# write(pointer, length). Bridge the two for this entry so Base doesn't fall
+# back to allocating a compression buffer per byte on large UNV/VTU files.
+struct BlockDeflater{T} <: IO
+    stream::T
+end
+Base.unsafe_write(z::BlockDeflater,p::Ptr{UInt8},n::UInt) = write(z.stream,p,n)
+Base.close(z::BlockDeflater) = close(z.stream)
+function case_entry(writer,name)
+    item = ZipFile.addfile(writer,name;method=ZipFile.Deflate)
+    if hasproperty(item,:_zio) && applicable(write,item._zio,Ptr{UInt8}(0),UInt(0))
+        item._zio = BlockDeflater(item._zio)
+    end
+    item
+end
+
+function flow_angles(spec)
+    alpha=haskey(spec,"alpha") ? number(spec,"alpha",-90,90) : 0.
+    beta=haskey(spec,"beta") ? number(spec,"beta",-90,90) : 0.
+    max(abs(alpha),abs(beta))<90 || throw(ArgumentError("Flow angles must be strictly between -90° and 90° for forward flow."))
+    alpha,beta
+end
 
 function case_settings(spec)
-    spec isa AbstractDict || throw(ArgumentError("Expected XCALibre flow settings."))
-    speed=number(spec,"speed",0.001,100)
+    spec isa AbstractDict || throw(ArgumentError("Expected CFD flow settings."))
     nu=number(spec,"nu",1e-9,1.)
-    rho=number(spec,"rho",0.001,1000.)
     iterations=number(spec,"iterations",1,100000)
-    isinteger(iterations) || throw(ArgumentError("XCALibre needs a whole number of iterations."))
-    (speed=speed, nu=nu, rho=rho, iterations=Int(iterations))
+    isinteger(iterations) || throw(ArgumentError("Enter a whole number of CFD iterations."))
+    alpha,beta=flow_angles(spec)
+    if get(spec,"compressible",false)===true
+        mach=number(spec,"mach",0.01,0.99)
+        temperature=number(spec,"temperature",150,400)
+        pressure=number(spec,"pressure",1000,200000)
+        speed=mach*sqrt(1.4*287.05*temperature)
+        rho=pressure/(287.05*temperature)
+        return (;mach,temperature,pressure,speed,rho,nu,alpha,beta,iterations=Int(iterations))
+    end
+    speed=number(spec,"speed",0.001,100)
+    rho=number(spec,"rho",0.001,1000.)
+    (;speed,nu,rho,alpha,beta,iterations=Int(iterations))
 end
 
 # Signed canonical triangle. A fluid boundary has one owner and an internal
@@ -38,7 +72,7 @@ function check_faces(tets,patches)
             faces[key]=prev==2 ? s : Int8(0)
         end
     end
-    for name in patch_names
+    for name in patch_names(patches)
         tri=patches[name]
         !isempty(tri) && length(tri)%3==0 || throw(ArgumentError("Missing or incomplete $name triangles."))
         for j in 1:3:length(tri)
@@ -61,7 +95,7 @@ function write_unv(io,xyz,tets,patches)
     end
     println(io,"    -1\n    -1\n  2412")
     id=0
-    for name in patch_names
+    for name in patch_names(patches)
         tri=patches[name]
         for i in 1:3:length(tri)
             id+=1
@@ -74,7 +108,7 @@ function write_unv(io,xyz,tets,patches)
     end
     println(io,"    -1\n    -1\n  2467")
     first_id=1
-    for (group,name) in enumerate(patch_names)
+    for (group,name) in enumerate(patch_names(patches))
         n=length(patches[name])÷3
         @printf(io,"%10d         0         0         0         0         0         0%10d\n",group,n)
         println(io,name)
@@ -87,7 +121,7 @@ function write_unv(io,xyz,tets,patches)
     println(io,"    -1")
 end
 
-function exchange_mesh(coords,cellnodes,boundary,lookup)
+function exchange_mesh(coords,cellnodes,boundary,lookup;skin=nothing)
     used=falses(length(coords)÷3)
     for tag in cellnodes
         used[lookup[tag]]=true
@@ -104,34 +138,40 @@ function exchange_mesh(coords,cellnodes,boundary,lookup)
         ns
     end
     tets=compact(cellnodes)
-    patches=Dict(name=>compact(boundary[name]) for name in patch_names)
+    patches=Dict(name=>compact(boundary[name]) for name in patch_names(boundary))
     xyz=reshape(coords,3,:)[:,used]
     all(isfinite,xyz) || throw(ArgumentError("Non-finite volume coordinates."))
     check_faces(tets,patches)
-    (;xyz,tets,patches)
+    isnothing(skin) ? (;xyz,tets,patches) : (;xyz,tets,patches,skin=compact(skin))
 end
 
-function xcalibre_case(grid,cells,settings,bounds,len,h,wake)
+function solver_case(grid,cells,settings,bounds,len,h,wake,solver)
     (;xyz,tets,patches)=grid
     q=mesh.getElementQualities(cells,"minSICN")
     volumes=mesh.getElementQualities(cells,"volume")
     minimum(q)>0 && minimum(volumes)>0 || throw(ArgumentError("Degenerate or inverted tetrahedron. Change the mesh size."))
-    counts=Dict(name=>length(patches[name])÷3 for name in patch_names)
+    counts=Dict(name=>length(patches[name])÷3 for name in patch_names(patches))
     report=Dict("nodes"=>size(xyz,2),"cells"=>length(cells),"volume"=>sum(volumes),
         "min_volume"=>minimum(volumes),"min_sicn"=>minimum(q),"patches"=>counts,
         "bounds"=>bounds,"length"=>len,"wall_size"=>h,"wake"=>wake)
-    options=Dict("mesh"=>report,"flow"=>Dict(string(k)=>v for (k,v) in pairs(settings)))
+    options=Dict("solver"=>solver,"mesh"=>report,"flow"=>Dict(string(k)=>v for (k,v) in pairs(settings)))
     buf=IOBuffer()
     writer=ZipFile.Writer(buf)
     try
-        entry(name)=ZipFile.addfile(writer,name;method=ZipFile.Deflate)
-        # One write to the compressor per block avoids a zlib call per integer.
+        entry(name)=case_entry(writer,name)
+        # Both solvers use the same validated volume and boundary ownership.
         io=IOBuffer()
-        write_unv(io,xyz,tets,patches)
-        write(entry("fuselage.unv"),take!(io))
+        if solver=="SU2"
+            SU2.write_mesh(io,grid,patch_names(patches))
+            write(entry("fuselage.su2"),take!(io))
+            write(entry("case.cfg"),SU2.config(options))
+        else
+            write_unv(io,xyz,tets,patches)
+            write(entry("fuselage.unv"),take!(io))
+        end
         write(entry("case.toml"),sprint(io->TOML.print(io,options;sorted=true)))
-        for file in ("run.jl","solve.jl","report.template","README.md")
-            write(entry(file),read(joinpath(@__DIR__,"xcalibre",file)))
+        for file in (solver=="SU2" ? SU2.scripts : ("run.jl","solve.jl","report.template","README.md"))
+            write(entry(file),read(joinpath(@__DIR__,lowercase(solver),file)))
         end
     finally
         close(writer)

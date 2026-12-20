@@ -39,9 +39,13 @@ export type Design = {points:Control[]; sections:number; degree:number};
 export const canDeleteControl=(d:Design,i:number)=>d.points.length>Math.max(4,d.degree+1)&&i>0&&
   i<d.points.length&&(i<d.points.length-1||d.points[i-1].x>=2);
 export type Surface = {positions:number[]; normals:number[]; rows:number; cols:number; area:number; volume:number; length:number; origin:number; gaussian:number[]; scale:number};
-export type MeshResult = {positions:number[]; indices:number[]; nodes:number; cells:number; triangles:number; file:Uint8Array;
-  casefile?:Uint8Array;quality?:{volume:number;min_volume:number;min_sicn:number;patches:Record<string,number>};
-  bounds?:number[];vertices?:Uint8Array;tetrahedra?:Uint8Array;inlet?:Uint8Array;outlet?:Uint8Array;farfield?:Uint8Array};
+export type MeshBudget = {triangles:number|null;cells:number|null;bytes:number|null;diskBytes:number|null;
+  ram:number;scratch:number;available:number;total:number;workers:number;solverThreads:number;warning:string;
+  suggested?:number;finest?:number;parallel:boolean};
+export type MeshResult = {positions:number[]; indices:number[]; nodes:number; cells:number; triangles:number; file:Uint8Array;resources?:MeshBudget;
+  alpha?:number;beta?:number;solver?:string;
+  casefile?:Uint8Array;caseId?:string;quality?:{volume:number;min_volume:number;min_sicn:number;patches:Record<string,number>};
+  bounds?:number[];vertices?:Uint8Array;tetrahedra?:Uint8Array;inlet?:Uint8Array;outlet?:Uint8Array;farfield?:Uint8Array;symmetry?:Uint8Array};
 export const initial = (): Design => ({
   points: [
     [0, -0.10, 0.12], [0.28, 0, 0.74], [1.20, 0.06, 1.18],
@@ -59,8 +63,8 @@ export const lime = "#bcf669";
 
 export async function request<T>(operation:string, design:object, extra = {}):Promise<T> {
   const response = await fetch("/api/" + operation, {
-    method:"POST", headers:{"Content-Type":"application/msgpack"},
-    body:new Uint8Array(encode({...design, ...extra})),
+    method:"POST", headers:{"Content-Type":design instanceof Blob?"application/octet-stream":"application/msgpack"},
+    body:design instanceof Blob?design:new Uint8Array(encode({...design, ...extra})),
   });
   if (!response.headers.get("content-type")?.includes("msgpack")) throw new Error("Unexpected server response.");
   const data = decode(await response.arrayBuffer()) as T & {error?:string};

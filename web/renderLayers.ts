@@ -1,4 +1,6 @@
 import {type Scene,ShaderMaterial,Mesh,VertexData,Color3,Constants,Matrix} from "./vendor/babylon.js";
+import {planeColors,planeZ} from "./tailstrike";
+import type {Tailstrike} from "./profiles";
 import type {MeshResult} from "./model";
 import {maxPlanes,type Reference} from "./reference";
 import {colours,equation,placement} from "./referenceGeometry";
@@ -66,6 +68,7 @@ export function layers(scene:Scene) {
       m.setEnabled(mode!=="Mesh");
       (m.material as ShaderMaterial).setFloat("clipX",cut).setFloat("roof",roof);
     }
+    for(const m of gear)m.setEnabled(mode!=="Mesh");
     for(const m of [...boundary,...cells]) m.setEnabled(mode==="Mesh");
   }
   function structure(parts:Web[],selection:Selection|null,activeDeck:number,transparentBulkhead=false) {
@@ -99,6 +102,26 @@ export function layers(scene:Scene) {
         mesh("Plane edges",corners,[0,1,1,2,2,3,3,0],color,true));
     }
   }
+  const gear:Mesh[]=[];
+  let gearKey="";
+  function tailPlanes(t?:Tailstrike,a=0,b=0,width=0){
+    const key=JSON.stringify([t,a,b,width]);if(key===gearKey)return;
+    gearKey=key;dispose(gear);
+    if(!t)return;
+    const dx=.025*(b-a),x0=Math.min(t.x,b)-dx,x1=Math.max(t.x,b)+dx;
+    const w=Math.max(.4,1.35*width,Math.abs(t.y)+dx);
+    for(const i of [0,1]){
+      const point=(x:number,y:number)=>[x,y,planeZ(t,!!i,x,y)];
+      const corners=[...point(x0,-w),...point(x1,-w),...point(x1,w),...point(x0,w)];
+      const lines=[...corners,...point(t.x,t.y),...point(x1,t.y),...point(t.x,-w),...point(t.x,w)];
+      gear.push(mesh("Tailstrike ground",corners,[0,1,2,0,2,3],planeColors[i],false,.22),
+        mesh("Tailstrike limits",lines,[0,1,1,2,2,3,3,0,4,5,6,7],planeColors[i],true));
+    }
+    const r=Math.max(.045,.005*(b-a)),{x,y,z}=t;
+    gear.push(mesh("Gear contact",[x-r,y,z,x+r,y,z,x,y-r,z,x,y+r,z,x,y,z-r,x,y,z+r],
+      [0,2,5,2,1,5,1,3,5,3,0,5,2,0,4,1,2,4,3,1,4,0,3,4],"#ffbc5f"));
+    visibility();
+  }
   function domain(bounds?:number[]) {
     const next=bounds?.join()??"";
     if(boxKey===next) return;
@@ -116,8 +139,9 @@ export function layers(scene:Scene) {
     if(!flow) return;
     const {xyz,tet}=flow;
     if(outer&&!boundary.length) {
-      const palette={inlet:"#55ddd1",outlet:"#ff996d",farfield:"#96b2df"};
-      for(const k of ["inlet","outlet","farfield"] as const) {
+      const palette={inlet:"#55ddd1",outlet:"#ff996d",farfield:"#96b2df",symmetry:"#c699ff"};
+      for(const k of ["inlet","outlet","farfield","symmetry"] as const) {
+        if(!flow[k]) continue;
         boundary.push(mesh(k,xyz,edges(flow[k],3,xyz.length/3),palette[k],true,k==="farfield"?.28:.65));
       }
     }
@@ -164,7 +188,7 @@ export function layers(scene:Scene) {
     }
     if(focus!=null&&models[focus]) return refs.get(models[focus].positions)?.getBoundingInfo().boundingSphere;
   }
-  return {structure,planes,domain,setResult,showFlow,showReference,display:(next:string)=>{mode=next;visibility();},
+  return {structure,planes,tailPlanes,domain,setResult,showFlow,showReference,display:(next:string)=>{mode=next;visibility();},
     roof:(z:number)=>{roof=z;visibility();},
     clip:(x:number)=>{if(x!==cut){cut=x;visibility();}}};
 }

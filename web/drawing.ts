@@ -168,7 +168,10 @@ export function drawing(section:HTMLElement,draw:()=>void,insert:(e:PointerEvent
     snap:(v:number)=>zoom>=8?fine(v):zoom>1?Math.round(v*1000)/1000:round(v),
     transform:(x:number,y:number,sx:number,sy:number)=>[x*zoom+tx,y*zoom+ty,sx*zoom,sy*zoom],
     mirror:()=>{
+      const light=document.body.classList.contains("lightViews");
+      section.classList.toggle("lightView",light);
       if(!preview) return;
+      preview.parentElement?.classList.toggle("lightView",light);
       preview.width=canvas.width;preview.height=canvas.height;
       preview.getContext("2d")?.drawImage(canvas,0,0);
     }

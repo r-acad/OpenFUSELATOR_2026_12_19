@@ -4,6 +4,7 @@ end
 
 using Test, LinearAlgebra, Gmsh
 include("../server.jl")
+include("preflight.jl")
 
 @testset "Browser launch after server startup" begin
     opened = String[]
@@ -94,7 +95,10 @@ end
 @testset "Browser assets from a clean build" begin
     mktempdir() do dir
         WebBuild.build(dir; checks=true)
-        @test Set(readdir(dir)) == Set(["app.js","app.css","index.html","logo.svg","inter.woff2","plex.woff2","checks.js","checks.html"])
+        @test Set(readdir(dir)) == Set(["app.js","app.css","index.html","logo.svg","inter.woff2","plex.woff2","checks.js","checks.html","movie.html"])
+        movie=read(joinpath(dir,"movie.html"),String)
+        @test count("<!--FUSELATOR_MOVIE_DATA-->",movie)==1
+        @test occursin("data:font/woff2;base64,",movie)
         for file in readdir(dir)
             @test filesize(joinpath(dir,file)) > 0
         end
@@ -169,6 +173,45 @@ end
     end
     @test haskey(post("mesh",merge(example(),Dict("domain"=>"external","size"=>0.));expected=422),"error")
     @test haskey(post("preview",merge(example(),Dict("sections"=>8));expected=422),"error")
+end
+
+@testset "Hardware-aware mesh planning" begin
+    M=Loft.MeshResources
+    low=M.resources(free=2^30,total=8*2^30,disk=80*2^30)
+    high=M.resources(free=80*2^30,total=128*2^30,disk=200*2^30)
+    full=M.resources(free=80*2^30,total=128*2^30,disk=1024)
+    @test M.workers(1)==1
+    @test 1<=M.cell_workers(1200000)<=Sys.CPU_THREADS
+    @test M.cell_workers(1000)==1
+    @test M.zip_limit(low)<M.zip_limit(high)
+    @test M.zip_limit(high)>128*1024^2
+    @test isempty(M.report(1500000,90000,true,high)["warning"])
+    @test occursin("RAM",M.report(1500000,90000,true,low)["warning"])
+    @test occursin("disk",M.report(1500000,90000,true,full)["warning"])
+    for bad in (false,0,-1.,NaN,Inf)
+        @test_throws ArgumentError M.target(Dict("size"=>bad))
+    end
+    other=merge(example(),Dict("domain"=>"external","size"=>.05))
+    coarse=post("mesh-plan",merge(other,Dict("size"=>3.5)))
+    fine=post("mesh-plan",other)
+    wake=post("mesh-plan",merge(other,Dict("wake"=>true)))
+    @test coarse["cells"]<fine["cells"]<wake["cells"]
+    @test coarse["bytes"]<fine["bytes"]<wake["bytes"]
+    @test fine["total"]>=fine["available"]>=fine["ram"]>0
+    warning=post("mesh-plan",merge(other,Dict("size"=>1.e-90)))
+    @test !isempty(warning["warning"]) && warning["suggested"]>0
+    @test isempty(post("mesh-plan",merge(other,Dict("size"=>warning["suggested"])))["warning"])
+    @test occursin("RAM",post("mesh",merge(other,Dict("size"=>1.e-90));expected=422)["error"])
+    # Exercise both sides of the old 0.06–2 m interval, not just the planner.
+    for size in (0.055,3.0)
+        surface=post("mesh",merge(example(),Dict("domain"=>"surface","size"=>size)))
+        @test surface["resources"]["triangles"]==surface["triangles"]>0
+    end
+    before=gmsh.option.getNumber.(["Mesh.Algorithm","Mesh.Algorithm3D"])
+    volume=post("mesh",merge(other,Dict("size"=>.13)))
+    @test volume["resources"]["cells"]==volume["cells"]>0
+    @test volume["resources"]["parallel"]==(M.workers()>1 && occursin(r"\bHxt\b"i,gmsh.option.getString("General.BuildOptions")))
+    @test gmsh.option.getNumber.(["Mesh.Algorithm","Mesh.Algorithm3D"])==before
 end
 
 @testset "OCC loft and STEP round trip" begin
@@ -262,6 +305,8 @@ end
 include("profiles.jl")
 include("aft.jl")
 include("xcalibre.jl")
+include("su2.jl")
+include("optimization.jl")
 
 @testset "Custom flow box and viewport connectivity" begin
     data = example()

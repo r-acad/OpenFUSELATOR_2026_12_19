@@ -28,7 +28,7 @@ button:hover{background:#324761}canvas{width:100%;display:block}#skin{height:cla
 <canvas id="chart" aria-label="Velocity and pressure residuals, logarithmic scale"></canvas>
 <div class="row"><small>Iteration · Logarithmic residuals · Dashed line at 10⁻⁶</small><small id="final"></small></div>
 </section>
-<p>Steady k–ω, +X flow at zero incidence. Cₚ uses the wall-adjacent cell pressure relative to the outlet. The tetrahedral grid has no prism layers. Check near-wall resolution and mesh sensitivity before using aerodynamic loads.</p>
+<p>/*FLOW_DESCRIPTION*/ Cₚ uses the wall-adjacent cell pressure relative to the outlet. The tetrahedral grid has no prism layers. Check near-wall resolution and mesh sensitivity before using aerodynamic loads.</p>
 <script>
 "use strict";
 const [flow,faces,res]=/*CASE_DATA*/;

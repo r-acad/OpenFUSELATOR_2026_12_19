@@ -4,7 +4,7 @@ import type {Point3} from "./airframe";
 
 export type Dragger={
   label:string;name:string;color:string;point:Point3;axis:0|1|2;
-  offset:[number,number];move:(delta:number)=>void;previewOnly?:boolean;rotation?:boolean;
+  offset:[number,number];move:(delta:number)=>void;previewOnly?:boolean;rotation?:boolean;activate?:()=>void;
 };
 type Hooks={list:()=>Dragger[];begin:()=>void;end:()=>void};
 
@@ -34,6 +34,10 @@ export function draggers(scene:Scene,camera:ArcRotateCamera) {
     const leader=document.createElement("i");
     el.className="axisDrag";el.append(leader,document.createElement("span"));parent.append(el);
     let drag:{id:number;x:number;y:number;dx:number;dy:number;spec:Dragger}|undefined;
+    el.ondblclick=()=>specs[i]?.activate?.();
+    el.onkeydown=e=>{
+      if((e.key==="Enter"||e.key===" ")&&specs[i]?.activate){e.preventDefault();specs[i].activate?.();}
+    };
     el.onpointerdown=e=>{
       if(e.button!==0||drag) return;
       const spec=specs[i],[dx,dy]=direction(spec);

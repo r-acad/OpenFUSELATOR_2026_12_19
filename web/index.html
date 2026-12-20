@@ -55,7 +55,7 @@
         <button id="stl"><i data-lucide="network"></i>Surface <small>STL</small></button>
         <button id="obj" disabled><i data-lucide="layers-2"></i>Interior surfaces <small>OBJ</small></button>
         <button id="msh" disabled><i data-lucide="network"></i>Gmsh mesh <small>MSH</small></button>
-        <button id="xcExport" disabled title="Generate an external flow mesh with XCALibre enabled"><i data-lucide="download"></i>XCALibre case <small>ZIP</small></button>
+        <button id="xcExport" disabled title="Generate an external flow mesh with CFD case enabled"><i data-lucide="download"></i><span id="caseExportLabel">CFD case</span> <small>ZIP</small></button>
         <button id="csv" class="advancedOnly"><i data-lucide="download"></i>Area distribution <small>CSV</small></button>
         <button id="json"><i data-lucide="file-json"></i>Project <small>JSON</small></button>
       </div>
@@ -76,10 +76,11 @@
           <div class="popup">
             <button data-menu="cameras"><i data-lucide="box"></i><span id="cameraName">Perspective</span><i data-lucide="chevron-down"></i></button>
             <div class="menu" id="cameras" hidden>
-              <button data-camera="Perspective">Perspective</button>
+              <button data-camera="Perspective">Isometric</button>
               <button data-camera="Side">Side</button>
               <button data-camera="Top">Top</button>
               <button data-camera="Front">Front</button>
+              <label class="row projection">Parallel projection <input id="parallel" class="switch" type="checkbox"></label>
               <button id="fit">Fit model <small>F</small></button>
             </div>
           </div>
@@ -87,6 +88,11 @@
           <div class="popup">
             <button data-menu="layers" id="layerButton"><i data-lucide="sliders-horizontal"></i>Display<i data-lucide="chevron-down"></i></button>
             <div class="menu right" id="layers" hidden>
+              <label>Control point labels<input class="switch" id="pointLabels" type="checkbox"></label>
+              <label>Wing &amp; tail contours<input class="switch" id="wingContours" type="checkbox"></label>
+              <label class="advancedOnly">Tailstrike planes<input class="switch" id="showTail" type="checkbox" checked></label>
+              <label>Show ground<input class="switch" id="showGround" type="checkbox" checked></label>
+              <label>Light background<input class="switch" id="lightBackground" type="checkbox"></label>
               <label>Translucent skin<input class="switch" id="translucent" type="checkbox"></label>
               <div id="alphaControls" hidden>
                 <label for="opacity">Opacity <output id="opacityLabel"></output></label>
@@ -122,6 +128,7 @@
           <i class="divider"></i>
           <button id="stationToggle" class="icon advancedOnly" title="Show or hide shape stations" aria-label="Shape stations" aria-pressed="true"><i data-lucide="circle"></i></button>
           <button id="grid" class="icon" title="Toggle grid" aria-pressed="true"><i data-lucide="grid-3x3"></i></button>
+          <button class="icon" id="help" title="Editing help"><i data-lucide="circle-help"></i></button>
           <button class="icon expand" title="Maximize view"><i data-lucide="maximize"></i></button>
         </div>
         <div id="legend" hidden>
@@ -149,16 +156,42 @@
     <aside>
       <div class="inspector">
         <button data-panel="shape" class="selected">Shape</button>
+        <button data-panel="sections">Cross sections</button>
+        <button data-panel="wings">Wings &amp; tails</button>
         <button data-panel="structure">Structure</button>
         <button data-panel="cabin">Cabin</button>
         <button data-panel="cargo">Cargo</button>
         <button data-panel="cockpit">Cockpit</button>
         <button data-panel="aft">Aft cargo door</button>
-        <button data-panel="mesh">Mesh</button>
-        <button data-panel="external">External geometry</button>
-        <div class="spacer"></div><button class="icon" id="help" title="Editing help"><i data-lucide="circle-help"></i></button>
+        <button data-panel="external">External Geometry</button>
+        <button data-panel="payload">Payload constraints</button>
+        <button data-panel="mesh">Aerodynamics</button>
+        <button data-panel="optimize">Optimize</button>
+      </div>
+      <div id="wingsPanel" hidden>
+        <div class="group stack">
+          <div class="grouphead">Lifting surfaces<div class="spacer"></div><small id="wingStatus"></small></div>
+          <div class="row"><button id="wingAll" class="outline">Generate all</button>
+            <button id="wingNone" class="outline">Fuselage only</button></div>
+          <div class="row">
+            <select id="wingPart" aria-label="Lifting surface">
+              <option value="wing">Main wing</option><option value="tail">Horizontal tail</option><option value="fin">Vertical tail</option>
+            </select>
+            <label class="inline"><input id="wingEnabled" class="switch" type="checkbox">Enabled</label>
+          </div>
+          <div id="wingFields"></div>
+          <small id="wingStats"></small>
+          <p>Place the root leading edge (LE) inside the fuselage. Sweep is measured along the leading edge. Positive incidence raises the nose relative to the trailing edge.</p>
+          <p>Symmetric NACA 00xx sections. Enabled surfaces are fused into the aircraft for STEP, STL and CFD. The technical sheet and SolidCraft patch describe the fuselage.</p>
+          <button class="outline" id="wingMesh">Set up CFD →</button>
+        </div>
       </div>
       <div id="externalPanel" hidden>
+        <div class="group" id="groundGroup">
+          <div class="grouphead">Ground<div class="spacer"></div><label class="inline">Show<input class="switch" id="externalGround" type="checkbox" checked></label></div>
+          <div class="row"><label for="groundZ">Ground Z</label><div class="input"><input type="number" step=".05" id="groundZ" min="-100" max="30"><small>m</small></div></div>
+          <p>Drag GND vertically in the 3D or side view. Hiding the ground keeps its elevation for evacuation slides.</p>
+        </div>
         <div class="group">
           <div class="grouphead">External geometry<div class="spacer"></div><button class="outline" id="addModel">+ Import</button></div>
           <p id="refEmpty">Add one or more STEP, GLB, STL or OBJ models. Select a model in the tree to position it.</p>
@@ -195,9 +228,8 @@
           </div>
         </div>
       </div>
-      <div class="group" id="groundGroup">
-        <div class="grouphead">Geometry</div>
-        <div class="row"><label for="groundZ">Ground Z</label><div class="input"><input type="number" step=".05" id="groundZ" min="-100" max="30"><small>m</small></div><button class="outline" id="drawingSheet" title="Open a dimensioned technical drawing in a new tab">Drawing ↗</button></div>
+      <div class="group" id="geometryGroup">
+        <div class="grouphead">Geometry<div class="spacer"></div><button class="outline" id="drawingSheet" title="Open a dimensioned technical drawing in a new tab">Drawing ↗</button></div>
         <label class="row" for="cutEnabled">Cutting plane<div class="spacer"></div><input id="cutEnabled" class="switch" type="checkbox"></label>
         <div class="stack" id="lengthSettings" hidden>
           <div class="select"><select id="lengthMode" aria-label="Change body length"><option value="stretch">Stretch · Insert a section</option><option value="shorten">Shorten · Remove between planes</option></select><i data-lucide="chevron-down"></i></div>
@@ -453,27 +485,234 @@
           </div>
         </div>
       </div>
+      <form id="optPanel" hidden>
+        <div class="group">
+          <div class="grouphead">Shape optimization<div class="spacer"></div>
+            <button type="button" class="outline" id="replayOpen" title="Play a previously saved optimization study"><i data-lucide="folder-open"></i>Open study ZIP</button>
+            <input id="replayFile" type="file" accept=".zip,application/zip" hidden>
+          </div>
+          <p id="optGoal"></p>
+          <p id="optTail" hidden></p>
+          <div class="actions">
+            <button type="submit" class="outline" id="optRun">Run optimization</button>
+            <button type="button" class="outline" id="optCancel" hidden>Cancel run</button>
+          </div>
+          <p id="optStatus" role="status" hidden></p>
+          <div class="actions" id="replayActions" hidden>
+            <button type="button" class="outline" id="replayMovie">▶ Shape movie</button>
+            <button type="button" class="outline" id="replayCompare">Compare shapes</button>
+          </div>
+          <p id="replayStatus" role="status" hidden></p>
+          <div id="optResults" hidden>
+            <div class="row"><strong id="optChange"></strong><small id="optGrid"></small></div>
+            <table><thead><tr><th>Step</th><th>C<sub>D</sub></th><th>C<sub>L</sub></th><th>Vol. m³</th><th>RMS</th></tr></thead><tbody id="optSteps"></tbody></table>
+            <p id="optSlope"></p>
+            <p id="optGeometry" hidden></p>
+            <p id="optVerifyResult" hidden></p>
+            <details><summary>Flow conditions and drag components</summary><p id="optBreakdown"></p></details>
+            <details><summary>Guide changes and gradients</summary>
+              <table><thead><tr><th>Variable</th><th>Change</th><th>∂C<sub>D</sub>/∂q</th></tr></thead><tbody id="optDelta"></tbody></table>
+              <p>Last adjoint gradient. Positive changes move aft along X, increase half-breadth along Y or move up along Z.</p>
+            </details>
+          </div>
+          <p id="optNote" hidden></p>
+          <div class="actions" id="optTools" hidden>
+            <button id="optApply" class="outline" type="button">Apply best shape</button>
+            <button id="optSave" class="outline" type="button">Study ZIP</button>
+          </div>
+        </div>
+        <fieldset id="optSetup">
+          <div class="group">
+            <div class="grouphead">Design variables</div>
+            <label class="row"><input type="checkbox" id="optLabels"> Show point labels</label>
+            <label class="row"><input type="checkbox" id="optAngles"> Include tangent angles</label>
+            <fieldset id="optAngleFields" hidden disabled>
+              <div class="fields">
+                <label>Angle step<div class="input"><input id="optAngleStep" type="number" step="any" min=".00001" max="180" value="1" required><small>°</small></div></label>
+                <label>Angle travel<div class="input"><input id="optAngleTravel" type="number" step="any" min=".00001" max="180" value="8" required><small>°</small></div></label>
+              </div>
+            </fieldset>
+            <label class="row"><input type="checkbox" id="optCurvatures"> Include curvature values</label>
+            <fieldset id="optCurvatureFields" hidden disabled>
+              <div class="fields">
+                <label>Curvature step<div class="input"><input id="optCurvatureStep" type="number" step="any" min=".000001" max="200" value=".01" required><small>m⁻¹</small></div></label>
+                <label>Curvature travel<div class="input"><input id="optCurvatureTravel" type="number" step="any" min=".000001" max="200" value=".08" required><small>m⁻¹</small></div></label>
+              </div>
+            </fieldset>
+            <button type="button" class="outline" id="optPayload">Payload constraints</button>
+            <button type="button" class="outline" id="optChoose">Choose design points ↓</button>
+          </div>
+          <div class="group">
+            <div class="grouphead">Flow model</div>
+            <div class="select"><select id="optPhysics" aria-label="Optimization solver">
+              <option value="Euler">Euler · inviscid</option>
+              <option value="SA">RANS · Spalart–Allmaras</option>
+              <option value="SST">RANS · k–ω SST</option>
+            </select></div>
+            <label class="row"><input type="checkbox" id="optLifting"> Include enabled wings and tails</label>
+            <p id="optAircraft"></p>
+            <fieldset id="optAir" hidden disabled>
+              <div class="fields">
+                <label>Temperature<div class="input"><input type="number" id="optTemperature" min="150" max="400" step="any" value="288.15" required><small>K</small></div></label>
+                <label>Pressure<div class="input"><input type="number" id="optPressure" min="1000" max="200000" step="any" value="101325" required><small>Pa</small></div></label>
+              </div>
+              <div class="fields">
+                <label>Prism layers<div class="input"><input type="number" id="optLayers" min="0" max="50" value="0" required></div></label>
+                <label>First cell<div class="input"><input type="number" id="optHeight1" min=".00001" max="1000" step="any" value=".005" required><small>mm</small></div></label>
+                <label>Growth<div class="input"><input type="number" id="optGrowth" min="1" max="2" step="any" value="1.25" required></div></label>
+              </div>
+              <label class="row"><input type="checkbox" id="optHybrid"> Use Euler adjoints for RANS search directions</label>
+              <div id="optCflRow" class="row"><label for="optCfl">RANS adjoint CFL</label><div class="input"><input id="optCfl" value="2" type="number" step="any" min=".001" max="100" required></div></div>
+              <p id="optViscousNote"></p>
+              <p>Zero layers keeps the tetrahedral mesh. Check near-wall resolution before using friction estimates.</p>
+            </fieldset>
+          </div>
+          <div class="group">
+            <div class="grouphead">Flow condition<div class="spacer"></div><button type="button" class="outline" id="optCopy">From Aerodynamics</button></div>
+            <div class="fields">
+              <label>Mach<div class="input"><input id="optMach" type="number" step="any" min=".05" max=".99" value=".88" required></div></label>
+              <label>Attack α<div class="input"><input id="optAlpha" type="number" step="any" min="-89.999" max="89.999" value="0" required><small>°</small></div></label>
+              <label>Sideslip β<div class="input"><input id="optBeta" type="number" step="any" min="-89.999" max="89.999" value="0" required><small>°</small></div></label>
+            </div>
+            <div class="fields">
+              <label>Reference area<div class="input"><input id="optArea" type="number" step="any" min=".001" max="1000000" value="12.4" required><small>m²</small></div></label>
+              <label>Wall size<div class="input"><input id="optSize" type="number" step="any" min="0" value=".62" required><small>m</small></div></label>
+            </div>
+            <label class="row"><input type="checkbox" id="optHalf" checked> Half model · XZ symmetry</label>
+            <p id="optSlip" hidden>Sideslip requires the full model. Symmetry is off.</p>
+            <div id="optHalfRans" hidden>
+              <p>RANS requires a full mesh in Optimize. The Euler half model minimizes pressure drag and excludes skin friction.</p>
+              <button type="button" class="outline" id="optHalfEuler">Switch to Euler half model</button>
+            </div>
+            <label class="row"><input type="checkbox" id="optMulti"> Add a second flight condition</label>
+            <fieldset id="optSecond" hidden disabled>
+              <div class="fields">
+                <label>Mach<div class="input"><input type="number" id="optMach2" min=".05" max=".99" step="any" value=".7" required></div></label>
+                <label>Attack α<div class="input"><input type="number" id="optAlpha2" min="-89.999" max="89.999" step="any" value="2" required><small>°</small></div></label>
+                <label>Sideslip β<div class="input"><input type="number" id="optBeta2" min="-89.999" max="89.999" step="any" value="0" required><small>°</small></div></label>
+              </div>
+              <div class="row"><label for="optWeight">Second condition weight</label><div class="input"><input type="number" id="optWeight" min=".01" max="99.99" step="any" value="50" required><small>%</small></div></div>
+              <p>Drag and lift use the weighted average of both conditions.</p>
+            </fieldset>
+            <p>Use the full reference area. Far-field dimensions follow Mesh. The first-order flow scheme is for comparing designs.</p>
+          </div>
+          <div class="group">
+            <div class="grouphead">Design limits</div>
+            <div class="fields">
+              <label>Min. volume<div class="input"><input id="optVolume" type="number" step="any" min="1" max="100" value="100" required><small>%</small></div></label>
+              <label>Max. step<div class="input"><input id="optStep" type="number" step="any" min=".0001" max="2" value=".1" required><small>m</small></div></label>
+              <label>Total travel<div class="input"><input id="optTravel" type="number" step="any" min=".0001" max="5" value=".25" required><small>m</small></div></label>
+            </div>
+            <div class="row"><label for="optXScale">X step &amp; travel multiplier</label><div class="input"><input type="number" id="optXScale" min=".1" max="20" step="any" value="1" required><small>×</small></div></div>
+            <div class="row"><label for="optBaseScale">Base Z step &amp; travel multiplier</label><div class="input"><input type="number" id="optBaseScale" min=".1" max="20" step="any" value="1" required><small>×</small></div></div>
+            <p>Volume is relative to the original loft. Select Base Z at the last crown point to move the aft base vertically. Its X, width and height stay fixed.</p>
+            <label class="row"><input type="checkbox" id="optLift"> Constrain lift with a second adjoint</label>
+            <fieldset id="optLiftFields" hidden disabled>
+              <div class="row"><label for="optMinLift">Minimum C<sub>L</sub></label><div class="input"><input type="number" id="optMinLift" min="-100" max="100" step="any" value="0" required></div></div>
+              <p>The starting design must meet this minimum.</p>
+            </fieldset>
+            <label class="row"><input type="checkbox" id="optGapRange"> Limit payload clearances</label>
+            <fieldset id="optGapFields" hidden disabled>
+              <div class="fields">
+                <label>Minimum<div class="input"><input id="optGapMin" type="number" step="any" min="0" max="40000" value="10" required><small>mm</small></div></label>
+                <label>Maximum<div class="input"><input id="optGapMax" type="number" step="any" min="0" max="40000" value="16" required><small>mm</small></div></label>
+              </div>
+              <p>Every sphere must start and stay within this range of the outer skin. Mirrored pairs use the smaller gap.</p>
+            </fieldset>
+            <label class="row"><input type="checkbox" id="optProtect"> Protect cabin dimensions</label>
+            <fieldset id="optLimits" hidden disabled>
+              <div class="fields">
+                <label>Start X<div class="input"><input type="number" id="optStart" step="any" value="8" required><small>m</small></div></label>
+                <label>End X<div class="input"><input type="number" id="optStop" step="any" value="24" required><small>m</small></div></label>
+              </div>
+              <div class="fields">
+                <label>Min. full width<div class="input"><input type="number" id="optWidth" min="0" max="40" step="any" value="3.7" required><small>m</small></div></label>
+                <label>Min. height<div class="input"><input type="number" id="optHeight" min="0" max="40" step="any" value="3.7" required><small>m</small></div></label>
+              </div>
+              <p>Checks the exterior guide dimensions at 201 stations along the selected range.</p>
+            </fieldset>
+            <div class="grouphead">Iteration limits</div>
+            <div class="fields">
+              <label>Steps<div class="input"><input id="optCycles" type="number" min="1" max="100" value="2" required></div></label>
+              <label>Flow<div class="input"><input id="optDirect" type="number" min="20" max="100000" value="400" required></div></label>
+              <label>Adjoint<div class="input"><input id="optAdjoint" type="number" min="20" max="100000" value="650" required></div></label>
+            </div>
+            <label class="row"><input type="checkbox" id="optCheck" checked> Check direction with two probes per condition</label>
+            <label class="row"><input type="checkbox" id="optVerify"> Verify best shape on a finer grid</label>
+            <fieldset id="optFine" hidden disabled>
+              <div class="row"><label for="optFineSize">Finer wall size</label><div class="input"><input id="optFineSize" type="number" step="any" min="0" value=".4" required><small>m</small></div></div>
+              <p>Runs the original and best shapes again. Apply is enabled only if the finer grid confirms the improvement.</p>
+            </fieldset>
+          </div>
+          <div class="group">
+            <div class="grouphead">Design points<div class="spacer"></div>
+              <button type="button" class="outline" id="optAll">All</button><button type="button" class="outline" id="optNone">None</button>
+            </div>
+            <p id="optHint"></p>
+            <div id="optPoints"></div>
+          </div>
+        </fieldset>
+      </form>
       <form id="meshForm" hidden>
+        <div class="group" id="cfdPanel">
+          <div class="grouphead"><label for="cfdSolver">CFD solver</label><div class="spacer"></div><button type="button" class="outline" id="cfdOpen"><i data-lucide="folder-open"></i>Open results ZIP</button></div>
+          <div class="select"><select id="cfdSolver"><option value="XCALibre">XCALibre · Julia</option><option value="SU2">SU2 · Native</option></select><i data-lucide="chevron-down"></i></div>
+          <input type="file" id="cfdFile" hidden accept=".zip,application/zip">
+          <p id="cfdStatus" role="status"></p>
+          <div class="actions">
+            <button type="button" id="cfdRun" class="outline">Run CFD</button>
+            <button type="button" id="cfdCancel" class="outline" hidden>Cancel run</button>
+            <button type="button" id="cfdView" class="outline" hidden>View results</button>
+            <button type="button" id="cfdLog" class="outline" hidden>Solver log</button>
+          </div>
+          <button type="button" id="cfdSave" class="outline" hidden><i data-lucide="download"></i>Download solved ZIP</button>
+        </div>
         <div class="group">
           <div class="grouphead">Gmsh settings</div>
           <div class="select"><select aria-label="Mesh domain" id="domain"><option value="external">External flow · Tetrahedra</option><option value="surface">Body surface · Triangles</option></select><i data-lucide="chevron-down"></i></div>
-          <div class="row"><label for="size">Target wall element size</label><div class="input"><input id="size" type="number" step="any" value=".42" required><small>m</small></div></div>
+          <div class="row"><label for="size">Target wall element size</label><div class="input"><input id="size" type="number" min="0" step="any" value=".42" required><small>m</small></div></div>
+          <div id="meshCapacity">
+            <div class="row"><strong>Hardware estimate</strong><button class="outline" type="button" id="checkCapacity">Refresh</button></div>
+            <small id="meshBudget" role="status"></small>
+            <button type="button" class="outline" id="maxResolution" hidden>Use finest estimated size</button>
+            <p id="meshWarning" hidden></p>
+            <button type="button" class="outline" id="suggestSize" hidden></button>
+          </div>
           <p id="domainInfo"></p>
         </div>
         <div class="group" id="boxSettings">
           <div class="grouphead">Flow domain<div class="spacer"></div><button type="button" class="outline" id="autoBox">Reset to defaults</button></div>
           <div class="fields"><label>Before nose<div class="input"><input id="upstream" type="number" min=".01" step="any" required><small>m</small></div></label><label>After tail<div class="input"><input id="downstream" type="number" min=".01" step="any" required><small>m</small></div></label></div>
-          <div class="fields"><label>Width Y<div class="input"><input id="width" type="number" min=".02" step="any" required><small>m</small></div></label><label>Height Z<div class="input"><input id="height" type="number" min=".02" step="any" required><small>m</small></div></label></div>
+          <div class="fields"><label>Full width Y<div class="input"><input id="width" type="number" min=".02" step="any" required><small>m</small></div></label><label>Height Z<div class="input"><input id="height" type="number" min=".02" step="any" required><small>m</small></div></label></div>
           <small id="boxSize"></small>
           <label class="row">Refine aft wake<input class="switch" type="checkbox" id="refineWake"></label>
           <div class="row"><label for="outlineBox">Preview domain box</label><input class="switch" type="checkbox" id="outlineBox"></div>
           <div class="actions"><button type="button" class="outline" id="fitBody">Fit body</button><button type="button" class="outline" id="fitBox">Fit domain</button></div>
         </div>
+        <div class="group" id="flowDirection">
+          <div class="grouphead">Flow direction</div>
+          <div class="fields">
+            <label>Angle of attack α<div class="input"><input id="xc-alpha" type="number" step="any" min="-90" max="90" required><small>°</small></div></label>
+            <label>Sideslip β<div class="input"><input id="xc-beta" type="number" step="any" min="-90" max="90" required><small>°</small></div></label>
+          </div>
+          <small>Flow along +X at 0°. Positive α tilts toward +Z and positive β toward +Y.</small>
+          <label class="row">Half model · XZ symmetry<input class="switch" type="checkbox" id="symmetry" aria-describedby="symmetryInfo symmetryWarning"></label>
+          <small id="symmetryInfo">Mesh Y ≥ 0 with free slip at Y = 0.</small>
+          <p id="symmetryWarning" role="alert" hidden></p>
+        </div>
         <div class="group" id="xcGroup">
-          <label class="grouphead">XCALibre case<div class="spacer"></div><input type="checkbox" id="packCase" class="switch"></label>
+          <label class="grouphead"><span id="caseLabel">CFD case</span><div class="spacer"></div><input type="checkbox" id="packCase" class="switch"></label>
           <div class="stack" id="xcOptions">
-            <p>Steady k–ω · Incompressible · Flow along +X</p>
-            <div class="fields">
+            <label class="row">Compressible air<input type="checkbox" class="switch" id="xcGas"></label>
+            <p id="xcModel">Steady k–ω · Incompressible</p>
+            <div id="xcStatic" class="stack" hidden>
+              <label>Freestream Mach<div class="input"><input id="xc-mach" type="number" step="any" min=".01" max=".99" required></div></label>
+              <div class="fields">
+                <label>Static T (K)<div class="input"><input id="xc-temperature" type="number" step="any" min="150" max="400" required></div></label>
+                <label>Static p (Pa)<div class="input"><input id="xc-pressure" type="number" step="any" min="1000" max="200000" required></div></label>
+              </div>
+            </div>
+            <div class="fields" id="xcLowSpeed">
               <label>Inlet speed (m/s)<div class="input"><input id="xc-speed" type="number" step="any" min=".001" max="100" required></div></label>
               <label>Density (kg/m³)<div class="input"><input id="xc-rho" type="number" step="any" min=".001" max="1000" required></div></label>
             </div>
@@ -490,8 +729,8 @@
           <button class="outline" id="download" type="button" hidden><i data-lucide="download"></i>Download .msh</button>
           <div class="stack" id="xcResult" hidden>
             <p id="xcQuality"></p>
-            <button type="button" class="outline" id="xcDownload"><i data-lucide="download"></i>XCALibre · UNV + Julia (.zip)</button>
-            <p>Extract the ZIP and run <code>julia run.jl --check</code> to verify the mesh, then <code>julia run.jl</code> to solve. Open <code>results/report.html</code> to inspect wall pressure and residuals.</p>
+            <button type="button" class="outline" id="xcDownload"><i data-lucide="download"></i><span id="caseDownloadLabel">Download CFD case</span></button>
+            <p>Run CFD above to solve here, or download this unsolved case for a separate Julia run.</p>
           </div>
         </div>
         <div class="group" id="meshLayers" hidden>
@@ -499,14 +738,36 @@
           <div class="row"><label for="wall">Fuselage triangles</label><input class="switch" type="checkbox" id="wall" checked></div>
           <div class="stack" id="fluidLayers">
             <div class="row"><label for="outerMesh">Domain triangles</label><input class="switch" type="checkbox" id="outerMesh"></div>
-            <p class="swatches"><b>Inlet</b><b>Outlet</b><b>Farfield</b></p>
+            <p class="swatches"><b>Inlet</b><b>Outlet</b><b id="farfieldKey">Farfield</b><b id="symmetryKey" hidden>XZ symmetry</b></p>
             <label>Volume mesh<div class="select"><select id="cells"><option value="off">Hidden</option><option value="all">All tetrahedral edges</option><option value="0">Section X · YZ</option><option value="1">Section Y · XZ</option><option value="2">Section Z · XY</option></select><i data-lucide="chevron-down"></i></div></label>
             <div class="row" id="planeRow" hidden><label for="plane">Slice</label><input type="range" id="plane" step="any"><div class="input"><input type="number" id="planeX" step="any" aria-label="Mesh slice position"><small>m</small></div></div>
           </div>
         </div>
       </form>
+      <div class="group simpleOnly" id="sectionsNotice" hidden>Select a guide-based preset to define shape stations and payload constraints.</div>
+      <div id="tailGroup" class="group advancedOnly" hidden>
+        <div class="grouphead"><label for="tailEnabled">Tailstrike</label><input id="tailEnabled" class="switch" type="checkbox">
+          <div class="spacer"></div><button id="tailEdit" class="outline" aria-expanded="false">Set up</button></div>
+        <div class="stack" id="tailInputs" hidden>
+          <p>Set the landing gear contact point outside the skin. Drag the gear handles in 3D or enter coordinates in metres.</p>
+          <div class="fields">
+            <label>Gear X<div class="input"><input id="tailX" type="number" step="any" min="-50" max="250" required></div></label>
+            <label>Gear Y<div class="input"><input id="tailY" type="number" step="any" min="-100" max="100" required></div></label>
+            <label>Gear Z<div class="input"><input id="tailZ" type="number" step="any" min="-100" max="30" required></div></label>
+          </div>
+          <div class="row"><button class="outline" id="tailGround">Use ground Z</button><button class="outline" id="tailSlice">Use slice X</button></div>
+          <div class="fields">
+            <label class="pitchInk">Pitch<div class="input"><input id="tailPitch" type="number" step="any" min="0" max="89" required><small>°</small></div></label>
+            <label class="bankInk">Bank<div class="input"><input id="tailBank" type="number" step="any" min="-89" max="89" required><small>°</small></div></label>
+            <label class="bankInk">Banked pitch<div class="input"><input id="tailBankPitch" type="number" step="any" min="0" max="89" required><small>°</small></div></label>
+          </div>
+          <p>Both planes rise aft. The second plane banks about X first, then pitches about Y. Positive bank raises the +Y side. Dashed lines show the banked plane at Y = 0 in side view.</p>
+          <label class="row"><input id="tailVisible" type="checkbox" checked> Show planes</label>
+        </div>
+        <p id="tailStatus" role="status" hidden></p>
+      </div>
       <div class="advancedOnly" id="profilePanel">
-        <div class="group">
+        <div class="group" id="guideControls">
           <div class="guideTabs">
             <button data-guide="crown">Crown</button><button data-guide="keel">Keel</button><button data-guide="maxWidth">Max width</button><button data-guide="width">Half-breadth</button>
           </div>
@@ -536,8 +797,8 @@
           </div>
           <small id="radiusLimit" hidden>Guide would fold back in X. The radii shown are the achieved values.</small>
         </div>
-        <div class="group">
-          <div class="grouphead">Inspection slice <div class="spacer"></div><div class="input"><b>X</b><input id="sliceX" type="number" step=".1" aria-label="Inspection X"><small>m</small></div></div>
+        <div class="group" id="inspectionGroup">
+          <div class="grouphead">Inspection slice <div class="spacer"></div><div class="input"><b title="Double-click to snap X" id="sliceXLabel">X</b><input id="sliceX" type="number" step="any" aria-label="Inspection X"><small>m</small></div></div>
           <input type="range" id="slice" step=".01" aria-label="Slice position">
           <div class="inspection">
             <canvas id="profileSection" aria-label="Lamé section at inspection slice"></canvas>
@@ -545,10 +806,23 @@
           </div>
           <small id="laws"></small>
           <small id="sectionWidthZ"></small>
+          <div class="row" id="sectionButtons">
+            <button class="outline" id="sectionTab">Cross sections</button>
+            <button class="outline" id="snapSlice" hidden>Snap X…</button>
+            <button class="outline" id="popSection" title="Open the interactive section drawing in another browser tab">Pop out ↗</button>
+          </div>
+          <div id="sectionPayload" class="stack" hidden>
+            <div class="row"><button id="sectionPlace" class="outline" aria-pressed="false">+ Sphere here</button>
+              <div class="input"><b>R</b><input id="sectionRadius" aria-label="Section sphere radius" type="number" min=".001" max="20" step="any" value=".15" required><small>m</small></div>
+            </div>
+            <label class="row"><input type="checkbox" id="sectionSymmetry"> Mirror new sphere about XZ</label>
+            <small id="sectionHint">Choose + Sphere here and click the YZ graph. Drag a marker to edit its position at this station.</small>
+            <button id="sectionEdit" class="outline">Payload constraints →</button>
+          </div>
           <div class="areaHeading">Area distribution <small id="peak"></small></div>
           <canvas id="areas" title="Click or drag to move the inspection slice"></canvas>
         </div>
-        <div class="group">
+        <div class="group" id="stationControls" hidden>
           <div class="grouphead">Shape stations <div class="spacer"></div><button class="outline" id="insertStation"><i data-lucide="plus"></i>At slice</button><button class="icon" id="removeStation" title="Delete station"><i data-lucide="trash-2"></i></button></div>
           <div class="row">
             <div class="select"><select id="station" aria-label="Active shape station"></select><i data-lucide="chevron-down"></i></div>
@@ -557,6 +831,37 @@
           <div class="row"><label for="sym">Link all exponents</label><input id="sym" class="switch" type="checkbox"></div>
           <div id="exponents"></div>
           <div class="row"><label for="slices">Loft slices</label><input id="sliceCount" type="range" aria-label="Loft slice count" min="24" max="140" step="1"><div class="input"><input id="slices" type="number" min="24" max="140"></div></div>
+        </div>
+      </div>
+      <div class="group" id="payloadGroup" hidden>
+        <div class="grouphead">Payload spheres<div class="spacer"></div>
+          <button type="button" class="outline" id="sphereAdd">+ Sphere</button>
+        </div>
+        <p>Each fixed sphere must fit inside the fuselage skin. Include any lining or safety margin in its radius.</p>
+        <p id="sphereNotice">Choose a guide-based fuselage to place constraints.</p>
+        <label class="row"><input type="checkbox" id="sphereSymmetric"> Symmetric about XZ</label>
+        <p>Mirror the selected sphere or the next new sphere. A mirrored pair shares one number and one clearance.</p>
+        <div id="sphereFields" hidden>
+          <div class="row"><div class="select"><select id="sphereChoice" aria-label="Payload sphere"></select></div>
+            <button type="button" class="outline" id="sphereCopy">Copy</button>
+            <button type="button" class="outline" id="sphereRemove">Remove</button>
+          </div>
+          <div class="fields">
+            <label>X<div class="input"><input type="number" step="any" min="-50" max="250" id="sphereX" required><small>m</small></div></label>
+            <label>Y<div class="input"><input type="number" step="any" min="-20" max="20" id="sphereY" required><small>m</small></div></label>
+          </div>
+          <div class="fields">
+            <label>Z<div class="input"><input type="number" step="any" min="-20" max="20" id="sphereZ" required><small>m</small></div></label>
+            <label>Radius<div class="input"><input type="number" step="any" min=".001" max="20" id="sphereR" required><small>m</small></div></label>
+          </div>
+          <div class="row"><button id="sphereToX" class="outline">Move to slice X</button><button id="sliceToSphere" class="outline">Slice at sphere</button></div>
+          <label class="row"><input type="checkbox" id="sphereSnap"> Snap drags and copies to slice X</label>
+          <button type="button" class="outline" id="sphereMirrorAll">Mirror all spheres</button>
+          <p>Drag the gold markers in side or top view. The 3D view shows them through the skin.</p>
+          <div class="row"><label class="row"><input type="checkbox" id="sphereVisible" checked>Show spheres</label><div class="spacer"></div>
+            <button type="button" class="outline" id="sphereCheck">Check fit</button>
+          </div>
+          <p id="sphereStatus" role="status"></p>
         </div>
       </div>
       <div id="simplePanel">
@@ -603,6 +908,15 @@
     <span>Area <strong id="area">—</strong></span><i class="divider"></i>
     <span>Volume <strong id="volume">—</strong></span>
   </footer>
+  <dialog id="snapDialog">
+    <form method="dialog">
+      <div class="dialoghead"><h2>Snap inspection slice</h2><button class="icon" value="cancel" aria-label="Close"><i data-lucide="x"></i></button></div>
+      <label for="snapChoice">Match the X coordinate of</label>
+      <div class="select"><select id="snapChoice"></select><i data-lucide="chevron-down"></i></div>
+      <p>Only the inspection slice moves. Drag X again to move it freely.</p>
+      <div class="dialogfoot"><button value="cancel">Cancel</button><button class="primary" value="snap">Snap X</button></div>
+    </form>
+  </dialog>
   <dialog id="helpDialog">
     <div class="dialoghead"><h2>Editing the loft</h2><button class="icon close" title="Close"><i data-lucide="x"></i></button></div>
     <p>Use ↗ in a drawing to open it in a new tab. Scroll to zoom, right-drag to pan and press F to fit. In an embedded drawing, start with Alt+wheel. Close the tab to return the drawing.</p>
@@ -610,6 +924,8 @@
     <div class="advancedOnly">
       <p>Drag crown, keel and half-breadth points. In side view, select Max width to move the widest chord up or down. The nose tangent stays horizontal. Recenter restores the automatic midline. The nose and tail points stay linked along X. Double-click a tail point to lock the base height or width. Choose + Point, then click in the drawing to insert a point. Double-click a point to edit or delete it. Drag pink and gold handles for the tangent angles.</p>
       <p>Double-click the nose to set a shared radius and G2 or G3 continuity in each view. The common tangent is vertical. Use Radius… on an interior point to enter a bend radius for one side or both. Unequal radii retain at most G1. At an interior anchor, G1 matches tangents, G2 also matches curvature, and G3 matches its rate of change where possible. Choose which side adapts. To keep the straight crown aft of a join, choose Adapt left · keep right. Use Display for comb scale and density.</p>
+      <p>Display → Wing &amp; tail contours keeps enabled planforms visible in both drawings. Double-click the gold X handle to match the inspection slice to a control point or payload centre.</p>
+      <p>In Payload constraints, click + Sphere here and choose Y and Z on the live section. Move to slice X places the selected centre on that plane. Enable Tailstrike to check the fuselage against both rotated ground planes before and during optimization.</p>
       <p>Drag station markers to move the shape controls. Drag the gold slice handle in 3D or either drawing, or scrub the area plot to inspect a section, then choose At slice to insert a station. Exponents of 2 give an ellipse. Larger values make the section squarer.</p>
       <p>Choose Gaussian curvature under Shaded. Blue indicates a saddle, red a locally convex or concave surface. Hover over the skin to read K. Zebra stripes help reveal changes in tangent direction.</p>
     </div>
@@ -622,9 +938,12 @@
     <p>In Structure, drag decks vertically and frames along X. Drag the grey bulkhead rim, then set the clearance from the skin to its circular frame. Choose Hemisphere, enter a shallower depth or set zero for a flat disk.</p>
     <p>Active deck limits editing of side doors, seats, services and cargo to one deck. Drag doors in side view and cargo in top view. Drag colored seating blocks, toilets and galleys in top, side or 3D view. Double-click a block to edit it. Run to doors animates all decks. Reset returns everyone to their seats.</p>
     <p>In Cockpit, drag the blue seat to move the pilot and eye together. Turn off Mirror to move the pilots separately. Adjust windshield coverage with the cyan limits and purple split.</p>
+    <p>In Cross sections, choose a station. Set a radius and click + Sphere here, then click the section to place its centre. Pop out opens the same editable graph in a new tab. Use Payload constraints to mirror spheres across XZ and check their clearance.</p>
+    <p>In Optimize, show point labels to match the guide drawings to the design points. Only movable coordinates are enabled by default. Tangent angles and signed curvatures have separate step and travel limits.</p>
+    <p>Choose Parallel projection in the camera menu. Display controls labels, the ground and the light background. In External Geometry, drag GND or enter the ground elevation.</p>
     <p>Click the 3D skin to set the camera target and orbit center. Drag to orbit. The magenta circle toggles shape stations. Save and reopen the model and views from File.</p>
     <p>In Aft cargo door, enable Cut skin. Drag the teal block, yellow margins, pink plane and hinge markers. STEP surfaces exports the ramp, door, cut skin or their assembly at the current angles. Cut assembly OBJ uses the preview triangles. CAD solid, STL and CFD retain the closed loft.</p>
-    <p>In Mesh, define the flow box, preview it with Fit domain, then generate the mesh. Use the volume menu to see the tetrahedral edges or slide a section through the cells. Enable XCALibre case for a UNV volume mesh and a Julia solver script. Refine aft wake extends finer cells downstream of the tail.</p>
+    <p>In Aerodynamics, select XCALibre or SU2, choose External flow and enable the solver case. Set the flow conditions, then Run CFD. Julia can download the native SU2 executable on first use. The app generates a mesh if needed. View results shows pressure, surface streamlines and flow cuts. Adjust Lines and Seed X to explore near-wall flow. Download the solved ZIP to open it again later. Refine aft wake extends finer cells downstream of the tail.</p>
     <p>Drag in 3D to orbit, right-drag to pan and scroll to zoom. Press F to fit or Esc to exit a maximized view.</p>
     <p>Use Export to save a project, CAD solid or generated mesh.</p>
   </dialog>
@@ -641,6 +960,134 @@
     <label class="row" for="smoothKinks">Smooth sharp guide joins<input class="switch" type="checkbox" id="smoothKinks" checked></label>
     <p>SolidCraft can flag sharp joins for repair. Smoothing adjusts the spline knots locally in the exported copy. Turn it off to preserve exact creases.</p>
     <div class="dialogfoot"><button class="outline close">Cancel</button><button id="saveSolidcraft" class="primary">Export .sc</button></div>
+  </dialog>
+  <dialog id="shapeReplay" aria-labelledby="replayTitle">
+    <header>
+      <div><strong id="replayTitle">Shape history</strong><small id="replayInfo"></small></div>
+      <div class="replayTabs">
+        <button id="modeMovie">Movie</button><button id="modeCompare">Compare</button>
+      </div>
+      <div class="replayFiles"><button id="replaySave" class="outline" title="Save an interactive HTML movie for offline playback">Save movie</button>
+        <button id="replayClose" class="icon" title="Close comparison" aria-label="Close comparison"><i data-lucide="x"></i></button>
+      </div>
+    </header>
+    <div id="replayLayout">
+      <div id="replayScene">
+        <div class="replayToolbar">
+          <div class="replayTabs">
+            <button data-orbit="iso">Isometric</button><button data-orbit="side">Side</button><button data-orbit="top">Top</button>
+          </div>
+          <button id="replayFit" class="outline" title="Fit model">Fit</button>
+          <select id="replayProjection" aria-label="Movie projection"><option value="parallel">Parallel</option><option value="perspective">Perspective</option></select>
+          <label><input id="replayLight" type="checkbox">Light</label>
+          <label id="replayWingToggle"><input type="checkbox" id="replayWings" checked>Wings &amp; tails</label>
+          <label id="replayTailToggle" hidden><input type="checkbox" id="replayTail" checked>Tailstrike</label>
+          <label id="replayPayloadToggle" hidden><input type="checkbox" id="replayPayload" checked>Payload</label>
+          <label class="replayGain">Shape change<select id="replayGain" aria-label="Magnify shape change">
+            <option value="1">1× true size</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="20">20×</option>
+          </select></label>
+        </div>
+        <div id="replayView">
+          <canvas id="replayCanvas" aria-label="Orbit and zoom the fuselage"></canvas>
+          <span id="replayOriginal">Initial</span><span id="replayLabel"></span>
+          <span id="replayScaled" hidden></span>
+          <div id="replayClearance" hidden>
+            <div id="replayGear"></div>
+            <div id="replayStepZ"></div>
+            <div id="replayPitch"></div>
+            <div id="replayBank"></div>
+          </div>
+        </div>
+        <div class="replayLegend"><span>Normal shift</span><span id="shiftIn"></span><i></i><span id="shiftOut"></span>
+          <span class="replayHelp">Drag to orbit · Scroll to zoom</span>
+        </div>
+      </div>
+      <div id="replayInspect">
+        <div id="replayStats">
+          <div class="row"><strong>Drag change</strong><b id="replayDrag"></b></div>
+          <table><thead><tr><th></th><th>Initial</th><th>Final</th></tr></thead>
+            <tbody id="replayMetrics"></tbody></table>
+          <p id="replayCaution" hidden></p>
+          <button type="button" class="outline" id="replayTightest" hidden></button>
+        </div>
+        <div id="replaySection">
+          <div class="row"><strong>Cross section</strong><output id="replayX"></output></div>
+          <canvas id="sectionCanvas" aria-label="Initial and displayed fuselage sections"></canvas>
+          <div id="sectionLegend"><span>Initial</span><span id="sectionNow">Displayed</span></div>
+          <input type="range" id="stationSlider" aria-label="Section X in metres" step="any">
+          <div class="row"><small id="sectionStart"></small><button class="outline" id="sectionPeak" title="Go to the largest absolute normal shift of the final shape">Peak shift</button><small id="sectionEnd"></small></div>
+          <div id="sectionDelta"><span>Δ width<b id="sectionWidth"></b></span><span>Δ height<b id="sectionHeight"></b></span></div>
+          <small>Measurements always use true size.</small>
+        </div>
+      </div>
+    </div>
+    <div id="replayTransport">
+      <div id="replayTimeline">
+        <div class="row"><strong id="replayPosition"></strong><small id="replayMeta"></small></div>
+        <input type="range" id="replaySeek" min="0" max="1" step="any" value="0" aria-label="Optimization step">
+      </div>
+      <div id="replayButtons">
+        <button id="frameBack" class="outline" aria-label="Previous accepted step" title="Previous accepted step">◀│</button>
+        <button id="framePlay" class="primary">Play</button>
+        <button id="frameNext" class="outline" aria-label="Next accepted step" title="Next accepted step">│▶</button>
+        <label><input id="replayLoop" type="checkbox" checked>Loop</label>
+        <select id="replayRate" aria-label="Playback speed"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+      </div>
+      <span id="compareHelp" hidden>Both views share the same camera and scale. The section compares the initial and final shapes.</span>
+    </div>
+  </dialog>
+  <dialog id="cfdDialog" aria-labelledby="cfdTitle">
+    <div class="cfdHead">
+      <i data-lucide="waves"></i><h2 id="cfdTitle">Flow results</h2><span id="cfdSource"></span>
+      <div class="spacer"></div>
+      <button class="outline" id="cfdDownload"><i data-lucide="download"></i>Solved ZIP</button>
+      <button class="icon close" title="Close results" aria-label="Close results"><i data-lucide="x"></i></button>
+    </div>
+    <div class="cfdStage">
+      <canvas id="cfdCanvas" aria-label="Interactive CFD results"></canvas>
+      <div class="cfdOverlay"><b id="cfdCaption"></b><span id="cfdHint"></span></div>
+      <div id="cfdProbe"></div>
+      <div class="cfdScale"><b id="cfdLegend"></b><div id="cfdRamp"></div><div id="cfdTicks"></div></div>
+    </div>
+    <div class="cfdTools">
+      <div class="group">
+        <div id="cfdTabs"><button id="cfdSurface">Surface</button><button id="cfdCut">Field cut</button></div>
+        <div class="row"><div class="select"><select id="cfdProjection" aria-label="Surface projection"><option value="parallel">Parallel</option><option value="perspective">Perspective</option></select></div>
+          <label class="inline"><input id="cfdLight" type="checkbox">Light</label></div>
+        <div id="cfdPlane" class="stack" hidden>
+          <div class="select"><select id="cfdAxis" aria-label="Section orientation"><option value="1">Y · Side (XZ)</option><option value="2">Z · Top (XY)</option><option value="0">X · Cross section (YZ)</option></select><i data-lucide="chevron-down"></i></div>
+          <label class="row"><span id="cfdCoord">Y</span><input id="cfdSlice" aria-label="Cut position" type="range" step="any"><span class="input"><input id="cfdPosition" aria-label="Cut position in metres" type="number" step="any"><small>m</small></span></label>
+        </div>
+        <div class="select"><select id="cfdField" aria-label="Flow variable"></select><i data-lucide="chevron-down"></i></div>
+        <div id="cfdStreamTools" class="stack">
+          <label class="row">Surface streamlines<input type="checkbox" class="switch" id="cfdStreams" checked></label>
+          <div class="stack" id="cfdSeeds">
+            <label class="row"><span>Lines</span><input id="cfdCount" aria-label="Streamline count" type="range" min="4" max="60" step="2" value="20"><output id="cfdLineCount" for="cfdCount"></output></label>
+            <label class="row"><span>Seed X</span><input id="cfdSeed" aria-label="Streamline seed station" type="range" step="any"><output id="cfdStation" for="cfdSeed"></output></label>
+            <p id="cfdFlowNote"></p>
+          </div>
+        </div>
+        <label class="row">Automatic colour range<input type="checkbox" class="switch" id="cfdAuto" checked></label>
+        <div class="fields" id="cfdLimits" hidden>
+          <label class="input">Min<input type="number" step="any" id="cfdMin"></label>
+          <label class="input">Max<input type="number" step="any" id="cfdMax"></label>
+        </div>
+        <label class="row">Mesh edges<input type="checkbox" class="switch" id="cfdWire"></label>
+        <div class="actions"><button class="outline" id="cfdFit">Fit body</button><button class="outline" id="cfdDomain">Fit domain</button><button class="outline" id="cfdSide">Side view</button></div>
+      </div>
+      <div class="group">
+        <div class="grouphead">Convergence<div class="spacer"></div><b id="cfdState"></b></div>
+        <div id="cfdStats"></div>
+        <p id="cfdThermal" hidden></p>
+        <canvas id="cfdHistory" aria-label="Logarithmic residual history"></canvas>
+        <div id="cfdResiduals"></div>
+      </div>
+      <div class="group">
+        <div class="grouphead">Case summary</div>
+        <div id="cfdSummary"></div>
+        <p>Steady k–ω. No prism layers. Check grid sensitivity before using loads.</p>
+      </div>
+    </div>
   </dialog>
   <div id="error" role="alert" hidden><span></span><button class="icon" title="Dismiss"><i data-lucide="x"></i></button></div>
 </body>

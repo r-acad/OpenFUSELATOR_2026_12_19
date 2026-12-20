@@ -252,7 +252,7 @@ function loft(d::Profiles; smooth_kinks=false)
         push!(tags,tags[start])
     end
     side = occ.addBSplineSurface(tags,n+1,-1,3,3,Float64[],collect(0:n),knots,ones(Int,n+1),mult)
-    closed_skin(side,tags)
+    (;closed_skin(side,tags)...,net=(;poles,knots,mult))
 end
 
 function closed_skin(side,tags)
